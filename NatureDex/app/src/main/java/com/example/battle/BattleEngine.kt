@@ -177,16 +177,33 @@ object BattleEngine {
     }
 
     fun fromCapturedCreature(creature: CapturedCreature): BattleFighter {
+        val cleanSpriteUrl = resolveCleanSpriteUrl(creature)
         return buildFighter(
             uid = "player_${creature.id}_${creature.speciesId}",
             speciesId = creature.speciesId,
             name = creature.name,
             scientificName = creature.scientificName,
             category = creature.category,
-            imageUrl = creature.imageUrl,
+            imageUrl = cleanSpriteUrl,
             rarity = creature.rarity,
             threatLevel = creature.threatLevel
         )
+    }
+
+    private fun resolveCleanSpriteUrl(creature: CapturedCreature): String {
+        val byId = DefaultSpeciesList.list.firstOrNull { it.id == creature.speciesId }
+        if (byId != null && byId.imageUrl.isNotBlank()) return byId.imageUrl
+
+        val nameLower = creature.name.trim().lowercase()
+        val sciLower = creature.scientificName.trim().lowercase()
+        val byName = DefaultSpeciesList.list.firstOrNull { sp ->
+            sp.imageUrl.isNotBlank() && (
+                sp.name.lowercase() == nameLower ||
+                    (nameLower.length >= 4 && sp.name.lowercase().contains(nameLower)) ||
+                    (sciLower.length >= 5 && sp.scientificName.lowercase().contains(sciLower))
+                )
+        }
+        return byName?.imageUrl ?: creature.imageUrl
     }
 
     fun buildFighter(
