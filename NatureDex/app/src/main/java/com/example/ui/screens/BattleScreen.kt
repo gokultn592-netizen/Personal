@@ -72,17 +72,16 @@ private val RetroInk = Color(0xFF1F242D)
 fun BattleScreen(viewModel: NatureDexViewModel) {
     val capturedList by viewModel.capturedList.collectAsState()
     val bonusLevels by viewModel.creatureBonusLevels.collectAsState()
-    val evolvedIds by viewModel.evolvedSpeciesIds.collectAsState()
     val battleBagCounts by viewModel.battleBagCounts.collectAsState()
     val context = LocalContext.current
 
-    val availableFighters = remember(capturedList, bonusLevels, evolvedIds) {
-        if (capturedList.isNotEmpty()) {
-            capturedList.map { creature ->
+    val availableFighters = remember(capturedList, bonusLevels) {
+        val fauna = capturedList.filter { BattleType.isBattleEligibleCategory(it.category) }
+        if (fauna.isNotEmpty()) {
+            fauna.map { creature ->
                 BattleEngine.fromCapturedCreature(
                     creature = creature,
-                    bonusLevel = bonusLevels[creature.speciesId] ?: 0,
-                    isEvolved = evolvedIds.contains(creature.speciesId)
+                    bonusLevel = bonusLevels[creature.speciesId] ?: 0
                 )
             }.sortedByDescending { it.level }
         } else {
@@ -407,8 +406,12 @@ private fun RetroBattleLobby(
                                 TypePill(fighter.type)
                             }
                             Spacer(modifier = Modifier.height(2.dp))
+                            val unlockHint = BattleEngine.nextMoveUnlockHint(fighter.level)
                             Text(
-                                text = "Lv.${fighter.level} · HP ${fighter.maxHp} · SPD ${fighter.speed} · ${fighter.moves.size} Moves",
+                                text = buildString {
+                                    append("Lv.${fighter.level} · HP ${fighter.maxHp} · ${fighter.moves.size} Moves")
+                                    if (unlockHint != null) append(" · $unlockHint")
+                                },
                                 fontSize = 11.sp,
                                 color = if (isSelected) Color.White.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
