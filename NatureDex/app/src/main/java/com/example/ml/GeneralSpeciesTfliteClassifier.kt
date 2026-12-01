@@ -190,17 +190,24 @@ object GeneralSpeciesTfliteClassifier {
 
     /**
      * Determines category from ImageNet 1001-line index + label text.
+     * Exact ImageNet classIndex ranges take priority so "tiger shark" -> Fish,
+     * "tiger beetle" -> Insects, "wolf spider" -> Insects.
      */
     fun inferCategory(classIndex: Int, rawLabel: String): String {
         val lower = rawLabel.lowercase()
         return when {
-            hasAnyWord(lower, "whale", "dolphin", "dugong", "seal", "otter", "tiger", "lion", "elephant", "bear", "fox", "wolf", "leopard", "cheetah", "panda", "monkey", "gorilla", "deer", "horse", "zebra") -> "Animals"
+            classIndex in 1..7 -> "Fish"
+            classIndex in 8..25 || classIndex in 81..101 || classIndex in 128..147 -> "Birds"
+            classIndex in 26..69 -> "Reptiles"
+            classIndex in 70..80 || classIndex in 301..327 -> "Insects"
+            classIndex in 985..998 -> "Plants"
+            classIndex in 148..299 || classIndex in 331..397 -> "Animals"
             hasAnyWord(lower, "shark", "ray", "fish", "salmon", "tench", "eel", "puffer", "barracouta", "sturgeon", "goldfish", "trout") -> "Fish"
-            classIndex in 8..25 || classIndex in 81..101 || classIndex in 128..147 ||
-                hasAnyWord(lower, "bird", "jay", "eagle", "owl", "hawk", "duck", "swan", "penguin", "flamingo", "parrot", "macaw", "peacock", "stork", "sparrow", "robin", "crow", "crane", "heron", "pelican") -> "Birds"
-            classIndex in 26..69 || hasAnyWord(lower, "turtle", "tortoise", "lizard", "gecko", "iguana", "snake", "cobra", "viper", "python", "crocodile", "alligator", "frog", "toad", "salamander", "chameleon") -> "Reptiles"
-            classIndex in 70..80 || classIndex in 301..327 || hasAnyWord(lower, "spider", "scorpion", "beetle", "butterfly", "moth", "monarch", "dragonfly", "damselfly", "bee", "ant", "mantis", "cricket", "grasshopper", "ladybug", "fly", "weevil") -> "Insects"
-            classIndex in 985..998 || hasAnyWord(lower, "daisy", "orchid", "mushroom", "fungus", "acorn", "flower", "plant", "tree", "fern", "cactus") -> "Plants"
+            hasAnyWord(lower, "spider", "scorpion", "beetle", "butterfly", "moth", "monarch", "dragonfly", "damselfly", "bee", "ant", "mantis", "cricket", "grasshopper", "ladybug", "fly", "weevil") -> "Insects"
+            hasAnyWord(lower, "turtle", "tortoise", "lizard", "gecko", "iguana", "snake", "cobra", "viper", "python", "crocodile", "alligator", "frog", "toad", "salamander", "chameleon") -> "Reptiles"
+            hasAnyWord(lower, "bird", "jay", "eagle", "owl", "hawk", "duck", "swan", "penguin", "flamingo", "parrot", "macaw", "peacock", "stork", "sparrow", "robin", "crow", "crane", "heron", "pelican") -> "Birds"
+            hasAnyWord(lower, "daisy", "orchid", "mushroom", "fungus", "acorn", "flower", "plant", "tree", "fern", "cactus") -> "Plants"
+            hasAnyWord(lower, "whale", "dolphin", "dugong", "seal", "otter", "tiger", "lion", "elephant", "bear", "fox", "wolf", "leopard", "cheetah", "panda", "monkey", "gorilla", "deer", "horse", "zebra") -> "Animals"
             else -> "Animals"
         }
     }

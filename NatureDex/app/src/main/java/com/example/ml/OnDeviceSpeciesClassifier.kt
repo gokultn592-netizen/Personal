@@ -177,11 +177,15 @@ object OnDeviceSpeciesClassifier {
         scoredLabels: List<Pair<String, Float>>,
         primaryTarget: LiveOrganismTarget? = null
     ): ScannedCreatureResponse {
-        val biologicalMatch = scoredLabels
-            .sortedByDescending { it.second }
-            .firstNotNullOfOrNull { (label, conf) ->
-                mapBiologicalLabel(label)?.let { profile -> profile to conf }
-            }
+        val genericLabels = setOf("animal", "wildlife", "mammal", "pet", "organism")
+        val sorted = scoredLabels.sortedByDescending { it.second }
+        val specificMatch = sorted.firstNotNullOfOrNull { (label, conf) ->
+            if (label.trim().lowercase() in genericLabels) null
+            else mapBiologicalLabel(label)?.let { profile -> profile to conf }
+        }
+        val biologicalMatch = specificMatch ?: sorted.firstNotNullOfOrNull { (label, conf) ->
+            mapBiologicalLabel(label)?.let { profile -> profile to conf }
+        }
 
         if (biologicalMatch != null) {
             val (profile, conf) = biologicalMatch

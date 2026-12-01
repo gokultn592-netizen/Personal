@@ -1014,9 +1014,19 @@ class NatureDexViewModel(application: Application) : AndroidViewModel(applicatio
                         val taxa = repository.searchINaturalistTaxa(query = queryTerm, perPage = 1)
                         val topTaxon = taxa.firstOrNull()
                         if (topTaxon != null) {
+                            val mappedCategory = when (topTaxon.iconicTaxonName) {
+                                "Aves" -> "Birds"
+                                "Actinopterygii" -> "Fish"
+                                "Reptilia", "Amphibia" -> "Reptiles"
+                                "Insecta", "Arachnida" -> "Insects"
+                                "Plantae", "Fungi" -> "Plants"
+                                "Mammalia" -> "Animals"
+                                else -> onDeviceResult.category
+                            }
                             onDeviceResult.copy(
                                 name = topTaxon.preferredCommonName?.takeIf { it.isNotBlank() } ?: onDeviceResult.name,
-                                scientificName = topTaxon.name.takeIf { it.isNotBlank() } ?: onDeviceResult.scientificName
+                                scientificName = topTaxon.name.takeIf { it.isNotBlank() } ?: onDeviceResult.scientificName,
+                                category = mappedCategory
                             )
                         } else {
                             onDeviceResult
