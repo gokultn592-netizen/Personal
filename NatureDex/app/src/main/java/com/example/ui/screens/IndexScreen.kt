@@ -52,7 +52,6 @@ fun IndexScreen(
     val isSearching by viewModel.isSearching.collectAsState()
     val playerStats by viewModel.playerStats.collectAsState()
     val wishlist by viewModel.wishlist.collectAsState()
-    val capturedList by viewModel.capturedList.collectAsState()
     val weather by viewModel.currentEnvironmentalWeather.collectAsState()
 
     val metrics = rememberResponsiveMetrics()
@@ -347,19 +346,9 @@ fun IndexScreen(
                     ) {
                         items(displayedSpecies, key = { it.id }) { species ->
                             val isWishlisted = wishlist.any { it.speciesId == species.id }
-                            val isCaptured = capturedList.any { cap ->
-                                val capSci = cap.scientificName.trim().lowercase()
-                                val spSci = species.scientificName.trim().lowercase()
-                                val capName = cap.name.trim().lowercase()
-                                val spName = species.name.trim().lowercase()
-                                cap.speciesId == species.id ||
-                                    (capSci.isNotEmpty() && (capSci == spSci || spSci.startsWith(capSci) || capSci.startsWith(spSci))) ||
-                                    (capName.length >= 3 && (capName == spName || spName.contains(capName) || capName.contains(spName)))
-                            }
                             SpeciesItemCard(
                                 species = species,
                                 isWishlisted = isWishlisted,
-                                showPixelBadge = isCaptured,
                                 imageHeight = metrics.cardImageHeight,
                                 onCardClick = { onSpeciesClick(species) },
                                 onWishlistToggle = { viewModel.toggleWishlist(species) }
@@ -376,7 +365,6 @@ fun IndexScreen(
 fun SpeciesItemCard(
     species: DefaultSpecies,
     isWishlisted: Boolean,
-    showPixelBadge: Boolean = false,
     imageHeight: androidx.compose.ui.unit.Dp = 124.dp,
     onCardClick: () -> Unit,
     onWishlistToggle: () -> Unit
@@ -421,24 +409,6 @@ fun SpeciesItemCard(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
-
-                    if (showPixelBadge) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(8.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.9f))
-                                .padding(horizontal = 8.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = "PIXEL",
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color(0xFF1B4332)
-                            )
-                        }
-                    }
 
                     IconButton(
                         onClick = {
