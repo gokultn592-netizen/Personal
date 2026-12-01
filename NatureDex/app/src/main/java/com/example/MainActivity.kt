@@ -55,8 +55,9 @@ sealed class NavTab(
 ) {
     data object Index : NavTab("Index", Icons.Filled.GridView, Icons.Outlined.GridView, "nav_index")
     data object Capture : NavTab("Capture", Icons.Filled.Camera, Icons.Outlined.Camera, "nav_capture")
-    data object Profile : NavTab("Profile", Icons.Filled.Person, Icons.Outlined.Person, "nav_profile")
     data object Map : NavTab("Map", Icons.Filled.Map, Icons.Outlined.Map, "nav_map")
+    data object Battle : NavTab("Battle", Icons.Filled.Bolt, Icons.Outlined.Bolt, "nav_battle")
+    data object Profile : NavTab("Profile", Icons.Filled.Person, Icons.Outlined.Person, "nav_profile")
 }
 
 class MainActivity : androidx.fragment.app.FragmentActivity() {
@@ -162,6 +163,7 @@ fun MainAppLayout() {
                             viewModel = viewModel,
                             onNavigateToCapture = { viewModel.selectTab(NavTab.Capture) }
                         )
+                        is NavTab.Battle -> BattleScreen(viewModel = viewModel)
                         is NavTab.Profile -> ProfileScreen(viewModel = viewModel)
                     }
                 }
@@ -187,7 +189,7 @@ fun NatureDexBottomBar(
     currentTab: NavTab,
     onTabSelected: (NavTab) -> Unit
 ) {
-    val tabs = listOf(NavTab.Index, NavTab.Capture, NavTab.Map, NavTab.Profile)
+    val tabs = listOf(NavTab.Index, NavTab.Capture, NavTab.Map, NavTab.Battle, NavTab.Profile)
     val haptic = LocalHapticFeedback.current
     val view = LocalView.current
 
