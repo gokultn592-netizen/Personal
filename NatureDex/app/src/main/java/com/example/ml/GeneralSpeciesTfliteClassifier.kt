@@ -181,32 +181,26 @@ object GeneralSpeciesTfliteClassifier {
         return commonFormatted to scientific
     }
 
+    private fun hasAnyWord(text: String, vararg keywords: String): Boolean {
+        val tokens = text.split(Regex("[^a-z]+")).filter { it.isNotEmpty() }.toSet()
+        return keywords.any { kw ->
+            if (kw.contains(" ")) text.contains(kw) else kw in tokens
+        }
+    }
+
     /**
      * Determines category from ImageNet 1001-line index + label text.
      */
     fun inferCategory(classIndex: Int, rawLabel: String): String {
         val lower = rawLabel.lowercase()
         return when {
-            lower.contains("whale") || lower.contains("dolphin") || lower.contains("dugong") ||
-                lower.contains("seal") || lower.contains("otter") -> "Animals"
-            lower.contains("shark") || lower.contains("ray") || lower.contains("fish") ||
-                lower.contains("salmon") || lower.contains("tench") || lower.contains("eel") ||
-                lower.contains("puffer") || lower.contains("barracouta") || lower.contains("sturgeon") -> "Fish"
+            hasAnyWord(lower, "whale", "dolphin", "dugong", "seal", "otter", "tiger", "lion", "elephant", "bear", "fox", "wolf", "leopard", "cheetah", "panda", "monkey", "gorilla", "deer", "horse", "zebra") -> "Animals"
+            hasAnyWord(lower, "shark", "ray", "fish", "salmon", "tench", "eel", "puffer", "barracouta", "sturgeon", "goldfish", "trout") -> "Fish"
             classIndex in 8..25 || classIndex in 81..101 || classIndex in 128..147 ||
-                lower.contains("bird") || lower.contains("jay") || lower.contains("eagle") ||
-                lower.contains("owl") || lower.contains("hawk") || lower.contains("duck") ||
-                lower.contains("swan") || lower.contains("penguin") || lower.contains("flamingo") ||
-                lower.contains("parrot") || lower.contains("macaw") || lower.contains("peacock") -> "Birds"
-            classIndex in 26..69 || lower.contains("turtle") || lower.contains("lizard") ||
-                lower.contains("snake") || lower.contains("cobra") || lower.contains("viper") ||
-                lower.contains("crocodile") || lower.contains("alligator") || lower.contains("frog") ||
-                lower.contains("toad") || lower.contains("salamander") || lower.contains("chameleon") -> "Reptiles"
-            classIndex in 70..80 || classIndex in 301..327 || lower.contains("spider") ||
-                lower.contains("scorpion") || lower.contains("beetle") || lower.contains("butterfly") ||
-                lower.contains("monarch") || lower.contains("dragonfly") || lower.contains("bee") ||
-                lower.contains("ant") || lower.contains("mantis") || lower.contains("cricket") -> "Insects"
-            classIndex in 985..998 || lower.contains("daisy") || lower.contains("orchid") ||
-                lower.contains("mushroom") || lower.contains("fungus") || lower.contains("acorn") -> "Plants"
+                hasAnyWord(lower, "bird", "jay", "eagle", "owl", "hawk", "duck", "swan", "penguin", "flamingo", "parrot", "macaw", "peacock", "stork", "sparrow", "robin", "crow", "crane", "heron", "pelican") -> "Birds"
+            classIndex in 26..69 || hasAnyWord(lower, "turtle", "tortoise", "lizard", "gecko", "iguana", "snake", "cobra", "viper", "python", "crocodile", "alligator", "frog", "toad", "salamander", "chameleon") -> "Reptiles"
+            classIndex in 70..80 || classIndex in 301..327 || hasAnyWord(lower, "spider", "scorpion", "beetle", "butterfly", "moth", "monarch", "dragonfly", "damselfly", "bee", "ant", "mantis", "cricket", "grasshopper", "ladybug", "fly", "weevil") -> "Insects"
+            classIndex in 985..998 || hasAnyWord(lower, "daisy", "orchid", "mushroom", "fungus", "acorn", "flower", "plant", "tree", "fern", "cactus") -> "Plants"
             else -> "Animals"
         }
     }

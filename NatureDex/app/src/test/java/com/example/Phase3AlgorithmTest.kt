@@ -132,4 +132,12 @@ class Phase3AlgorithmTest {
         assertEquals("Legendary", response.rarity)
         assertEquals(89, response.confidence)
     }
+
+    @Test
+    fun testTigerAndElephantNotMisclassifiedAsInsects() {
+        // "Panthera" contains "ant" and "Elephant" contains "ant" — must classify as Animals, NOT Insects
+        assertEquals("Animals", GeneralSpeciesTfliteClassifier.inferCategory(294, "tiger, Panthera tigris"))
+        assertEquals("Animals", GeneralSpeciesTfliteClassifier.inferCategory(386, "Indian elephant, Elephas maximus"))
+        assertEquals("Insects", GeneralSpeciesTfliteClassifier.inferCategory(311, "ant, emmet, pismire"))
+    }
 }
