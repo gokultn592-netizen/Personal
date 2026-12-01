@@ -226,6 +226,9 @@ fun CaptureScreen(viewModel: NatureDexViewModel) {
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF0F1E16)) // Immersive dark wild background
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(bottom = 80.dp)
     ) {
         // --- TOP CAMERA SCANNING PREVIEW ---
         Box(

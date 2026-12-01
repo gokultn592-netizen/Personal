@@ -282,38 +282,58 @@ fun ProfileScreen(viewModel: NatureDexViewModel) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(MaterialTheme.colorScheme.background),
+        contentPadding = PaddingValues(bottom = 104.dp)
     ) {
-        // --- 1. HEADER BANNER ---
+        // --- 1. SCENIC HEADER BANNER WITH GRADIENT FADE ---
         item {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp))
+                    .height(156.dp)
                     .background(
-                        Brush.verticalGradient(
-                            colors = listOf(VibrantHeaderGreen, ForestGreen)
+                        Brush.linearGradient(
+                            colors = listOf(
+                                Color(0xFF0F172A),
+                                Color(0xFF1E3A5F),
+                                Color(0xFF38BDF8)
+                            )
                         )
                     )
-                    .padding(top = 28.dp, bottom = 20.dp, start = 20.dp, end = 20.dp)
             ) {
-                Column {
+                Column(
+                    modifier = Modifier
+                        .statusBarsPadding()
+                        .padding(horizontal = 20.dp, vertical = 16.dp)
+                ) {
                     Text(
-                        text = "EXPLORER PROFILE",
+                        text = "Explorer Profile",
                         fontSize = 24.sp,
-                        fontWeight = FontWeight.Black,
+                        fontWeight = FontWeight.ExtraBold,
                         color = Color.White,
-                        letterSpacing = 1.5.sp
+                        letterSpacing = (-0.5).sp
                     )
                     Text(
-                        text = "Manage your account, settings & achievements",
+                        text = "Sync your 3D specimen collection & rank",
                         fontSize = 12.sp,
-                        color = VibrantLightMintLabel,
+                        color = Color.White.copy(alpha = 0.8f),
                         fontWeight = FontWeight.Medium
                     )
                 }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color.Transparent, MaterialTheme.colorScheme.background)
+                            )
+                        )
+                )
             }
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(4.dp))
         }
 
         // --- 2. GOOGLE CARD & EDIT NAME ---

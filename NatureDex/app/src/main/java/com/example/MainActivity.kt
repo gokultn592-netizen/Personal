@@ -14,7 +14,17 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
@@ -106,72 +116,68 @@ fun MainAppLayout() {
     val showDetail by viewModel.showDetail.collectAsState()
     val selectedSpecies by viewModel.selectedSpecies.collectAsState()
 
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        bottomBar = {
-            AnimatedVisibility(
-                visible = !showDetail,
-                enter = slideInVertically(tween(180, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(120)),
-                exit = slideOutVertically(tween(120, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(80))
-            ) {
-                NatureDexBottomBar(
-                    currentTab = currentTab,
-                    onTabSelected = { viewModel.selectTab(it) }
-                )
-            }
-        }
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            AnimatedContent(
-                targetState = showDetail to selectedSpecies,
-                transitionSpec = {
-                    if (targetState.first) {
-                        // Detail opening: fast slide up + fade in
-                        (slideInVertically(tween(200, easing = FastOutSlowInEasing)) { it / 3 } +
-                         fadeIn(tween(150))) togetherWith
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        AnimatedContent(
+            targetState = showDetail to selectedSpecies,
+            transitionSpec = {
+                if (targetState.first) {
+                    (slideInVertically(tween(200, easing = FastOutSlowInEasing)) { it / 3 } +
+                        fadeIn(tween(150))) togetherWith
                         fadeOut(tween(80))
-                    } else {
-                        // Detail closing: quick fade in + slide down
-                        fadeIn(tween(100)) togetherWith
-                        (slideOutVertically(tween(150, easing = FastOutSlowInEasing)) { it / 3 } +
-                         fadeOut(tween(100)))
-                    }
-                },
-                label = "detailTransition"
-            ) { (show, species) ->
-                if (show && species != null) {
-                    SpeciesDetailScreen(
-                        species = species,
-                        viewModel = viewModel,
-                        onBack = { viewModel.closeSpeciesDetail() }
-                    )
                 } else {
-                    AnimatedContent(
-                        targetState = currentTab,
-                        transitionSpec = {
-                            fadeIn(tween(120)) togetherWith fadeOut(tween(80))
-                        },
-                        label = "tabTransition"
-                    ) { tab ->
-                        when (tab) {
-                            is NavTab.Index -> IndexScreen(
-                                viewModel = viewModel,
-                                onSpeciesClick = { viewModel.showSpeciesDetail(it) }
-                            )
-                            is NavTab.Capture -> CaptureScreen(viewModel = viewModel)
-                            is NavTab.Map -> MapScreen(
-                                viewModel = viewModel,
-                                onNavigateToCapture = { viewModel.selectTab(NavTab.Capture) }
-                            )
-                            is NavTab.Profile -> ProfileScreen(viewModel = viewModel)
-                        }
+                    fadeIn(tween(100)) togetherWith
+                        (slideOutVertically(tween(150, easing = FastOutSlowInEasing)) { it / 3 } +
+                            fadeOut(tween(100)))
+                }
+            },
+            label = "detailTransition",
+            modifier = Modifier.fillMaxSize()
+        ) { (show, species) ->
+            if (show && species != null) {
+                SpeciesDetailScreen(
+                    species = species,
+                    viewModel = viewModel,
+                    onBack = { viewModel.closeSpeciesDetail() }
+                )
+            } else {
+                AnimatedContent(
+                    targetState = currentTab,
+                    transitionSpec = {
+                        fadeIn(tween(120)) togetherWith fadeOut(tween(80))
+                    },
+                    label = "tabTransition",
+                    modifier = Modifier.fillMaxSize()
+                ) { tab ->
+                    when (tab) {
+                        is NavTab.Index -> IndexScreen(
+                            viewModel = viewModel,
+                            onSpeciesClick = { viewModel.showSpeciesDetail(it) }
+                        )
+                        is NavTab.Capture -> CaptureScreen(viewModel = viewModel)
+                        is NavTab.Map -> MapScreen(
+                            viewModel = viewModel,
+                            onNavigateToCapture = { viewModel.selectTab(NavTab.Capture) }
+                        )
+                        is NavTab.Profile -> ProfileScreen(viewModel = viewModel)
                     }
                 }
             }
+        }
+
+        AnimatedVisibility(
+            visible = !showDetail,
+            enter = slideInVertically(tween(180, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(120)),
+            exit = slideOutVertically(tween(120, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(80)),
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            NatureDexBottomBar(
+                currentTab = currentTab,
+                onTabSelected = { viewModel.selectTab(it) }
+            )
         }
     }
 }
@@ -185,39 +191,67 @@ fun NatureDexBottomBar(
     val haptic = LocalHapticFeedback.current
     val view = LocalView.current
 
-    NavigationBar(
-        containerColor = MaterialTheme.colorScheme.surface,
-        tonalElevation = 8.dp,
-        modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center
     ) {
-        val navColors = NavigationBarItemDefaults.colors(
-            indicatorColor = com.example.ui.theme.VibrantSoftGreenHighlight,
-            selectedIconColor = com.example.ui.theme.VibrantHeaderGreen,
-            selectedTextColor = com.example.ui.theme.VibrantHeaderGreen,
-            unselectedIconColor = Color.Gray.copy(alpha = 0.7f),
-            unselectedTextColor = Color.Gray.copy(alpha = 0.7f)
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 520.dp)
+                .shadow(10.dp, RoundedCornerShape(32.dp), ambientColor = Color.Black.copy(alpha = 0.25f))
+                .clip(RoundedCornerShape(32.dp))
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f))
+                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(32.dp))
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            tabs.forEach { tab ->
+                val selected = currentTab == tab
+                val bgColor = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
+                val fgColor = if (selected) {
+                    MaterialTheme.colorScheme.onPrimary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
 
-        tabs.forEach { tab ->
-            NavigationBarItem(
-                selected = currentTab == tab,
-                onClick = {
-                    if (currentTab != tab) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                        onTabSelected(tab)
-                    }
-                },
-                icon = {
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(bgColor)
+                        .clickable {
+                            if (!selected) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                                onTabSelected(tab)
+                            }
+                        }
+                        .padding(horizontal = if (selected) 14.dp else 12.dp, vertical = 8.dp)
+                        .testTag(tab.testTag),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     Icon(
-                        imageVector = if (currentTab == tab) tab.filledIcon else tab.outlinedIcon,
-                        contentDescription = "${tab.label} Tab"
+                        imageVector = if (selected) tab.filledIcon else tab.outlinedIcon,
+                        contentDescription = "${tab.label} Tab",
+                        tint = fgColor,
+                        modifier = Modifier.size(20.dp)
                     )
-                },
-                label = { Text(tab.label) },
-                modifier = Modifier.testTag(tab.testTag),
-                colors = navColors
-            )
+                    if (selected) {
+                        Text(
+                            text = tab.label,
+                            color = fgColor,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
         }
     }
 }
