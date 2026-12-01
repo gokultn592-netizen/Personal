@@ -81,6 +81,7 @@ data class BattleFighter(
     val defense: Int,
     val speed: Int,
     val attackBoost: Float = 1.0f,
+    val defenseBoost: Float = 1.0f,
     val moves: List<BattleMove>
 ) {
     val isFainted: Boolean get() = currentHp <= 0
@@ -91,8 +92,15 @@ data class AiTrainerProfile(
     val name: String,
     val title: String,
     val difficultyLabel: String,
-    val preferredCategories: Set<String>
+    val preferredCategories: Set<String>,
+    val potionCount: Int
 )
+
+sealed class AiTurnAction {
+    data class UseMove(val move: BattleMove) : AiTurnAction()
+    data class SwitchTo(val targetIndex: Int) : AiTurnAction()
+    data object UsePotion : AiTurnAction()
+}
 
 data class DamageResult(
     val damage: Int,
@@ -112,28 +120,28 @@ object BattleEngine {
     fun typeMultiplier(attacker: BattleType, defender: BattleType): Float {
         return when (attacker) {
             BattleType.BEAST -> when (defender) {
-                BattleType.SWARM, BattleType.VENOM -> 1.5f
-                BattleType.AQUA -> 0.7f
+                BattleType.SWARM, BattleType.VENOM -> 1.75f
+                BattleType.AQUA -> 0.58f
                 else -> 1.0f
             }
             BattleType.AERIAL -> when (defender) {
-                BattleType.SWARM, BattleType.AQUA -> 1.5f
-                BattleType.VENOM -> 0.7f
+                BattleType.SWARM, BattleType.AQUA -> 1.75f
+                BattleType.VENOM -> 0.58f
                 else -> 1.0f
             }
             BattleType.AQUA -> when (defender) {
-                BattleType.BEAST, BattleType.VENOM -> 1.5f
-                BattleType.AERIAL -> 0.7f
+                BattleType.BEAST, BattleType.VENOM -> 1.75f
+                BattleType.AERIAL -> 0.58f
                 else -> 1.0f
             }
             BattleType.SWARM -> when (defender) {
-                BattleType.AQUA, BattleType.BEAST -> 1.5f
-                BattleType.AERIAL -> 0.7f
+                BattleType.AQUA, BattleType.BEAST -> 1.75f
+                BattleType.AERIAL -> 0.58f
                 else -> 1.0f
             }
             BattleType.VENOM -> when (defender) {
-                BattleType.AERIAL, BattleType.BEAST -> 1.5f
-                BattleType.AQUA -> 0.7f
+                BattleType.AERIAL, BattleType.BEAST -> 1.75f
+                BattleType.AQUA -> 0.58f
                 else -> 1.0f
             }
         }
@@ -141,21 +149,26 @@ object BattleEngine {
 
     fun effectivenessText(multiplier: Float): String? {
         return when {
-            multiplier >= 1.4f -> "It's super effective!"
-            multiplier <= 0.75f -> "It's not very effective..."
+            multiplier >= 1.5f -> "It's super effective!"
+            multiplier <= 0.7f -> "It's not very effective..."
             else -> null
         }
     }
 
     fun nextMoveUnlockHint(level: Int): String? {
         return when {
-            level < 24 -> "Unlocks Heal move at Lv.24"
-            level < 30 -> "Unlocks Signature move at Lv.30"
+            level < 24 -> "Unlocks Guard/Heal at Lv.24"
+            level < 30 -> "Unlocks Signature at Lv.30"
             level < 38 -> "Upgrades Signature at Lv.38"
             else -> null
         }
     }
 
+    /**
+     * Stat-driven damage formula:
+     * Scales tightly off Level, Attack * attackBoost, Defense * defenseBoost,
+     * STAB (1.25x), Type Effectiveness (1.75x / 0.58x), and Critical Hits (1.5x, ignores Defense buffs).
+     */
     fun calculateTurnDamage(
         attacker: BattleFighter,
         defender: BattleFighter,
@@ -171,9 +184,11 @@ object BattleEngine {
 
         val levelFactor = (2f * attacker.level / 5f + 2f)
         val effectiveAtk = attacker.attack * attacker.attackBoost
-        val base = ((levelFactor * move.power * (effectiveAtk / defender.defense.coerceAtLeast(10))) / 26f) + 2f
+        // Critical hits pierce defensive boosts just like classic Pokémon
+        val effectiveDef = if (isCrit) defender.defense.toFloat() else (defender.defense * defender.defenseBoost)
+        val base = ((levelFactor * move.power * (effectiveAtk / effectiveDef.coerceAtLeast(10f))) / 38f) + 2f
         val variance = Random.nextFloat() * 0.14f + 0.88f
-        val dmg = max(3, (base * typeMult * stab * critMult * variance).roundToInt())
+        val dmg = max(4, (base * typeMult * stab * critMult * variance).roundToInt())
 
         return DamageResult(
             damage = dmg,
@@ -241,24 +256,24 @@ object BattleEngine {
         val level = (rarityLevel + (seed % 6) + bonusLevel).coerceIn(15, 65)
 
         val rarityMult = when (rarity.lowercase()) {
-            "legendary" -> 1.36f
-            "rare" -> 1.20f
-            "uncommon" -> 1.09f
+            "legendary" -> 1.38f
+            "rare" -> 1.22f
+            "uncommon" -> 1.10f
             else -> 1.0f
         }
         val threatMult = when (threatLevel.lowercase()) {
-            "deadly" -> 1.30f
-            "high" -> 1.17f
+            "deadly" -> 1.32f
+            "high" -> 1.18f
             "medium" -> 1.06f
             "low" -> 0.96f
             else -> 0.88f
         }
-        val levelScale = 1.0f + (bonusLevel * 0.025f)
+        val levelScale = 1.0f + (bonusLevel * 0.028f)
 
-        val atk = ((18 + (seed % 8)) * rarityMult * threatMult * powerScale * levelScale).roundToInt().coerceIn(14, 62)
-        val def = ((16 + ((seed / 7) % 8)) * rarityMult * powerScale * levelScale).roundToInt().coerceIn(12, 54)
-        val spd = ((16 + ((seed / 11) % 12)) * rarityMult * powerScale * levelScale).roundToInt().coerceIn(12, 60)
-        val maxHp = ((105 + ((seed / 13) % 30)) * rarityMult * powerScale * levelScale).roundToInt().coerceIn(90, 260)
+        val atk = ((20 + (seed % 8)) * rarityMult * threatMult * powerScale * levelScale).roundToInt().coerceIn(16, 68)
+        val def = ((18 + ((seed / 7) % 8)) * rarityMult * powerScale * levelScale).roundToInt().coerceIn(14, 62)
+        val spd = ((18 + ((seed / 11) % 12)) * rarityMult * powerScale * levelScale).roundToInt().coerceIn(14, 64)
+        val maxHp = ((148 + ((seed / 13) % 36)) * rarityMult * powerScale * levelScale).roundToInt().coerceIn(135, 340)
 
         return BattleFighter(
             uid = uid,
@@ -283,14 +298,14 @@ object BattleEngine {
     /**
      * Real wildlife learn new attacks as they gain battle levels:
      * - Lv 15+: Priority + Physical attacks
-     * - Lv 24+: Unlocks Heal / Recovery move
+     * - Lv 24+: Unlocks Heal + Defense Guard move
      * - Lv 30+: Unlocks Signature Finisher
-     * - Lv 38+: Signature Finisher upgrades to Master Tier (88 Power)
+     * - Lv 38+: Signature Finisher upgrades to Primal Tier (94 Power)
      */
     private fun buildMovesForLevel(type: BattleType, name: String, seed: Int, level: Int): List<BattleMove> {
         val (quickName, mainName, healName, sigName) = when (type) {
-            BattleType.BEAST -> listOf("Quick Pounce", "Feral Slash", "Wild Rest", "Apex Crunch")
-            BattleType.AERIAL -> listOf("Wing Dart", "Talon Dive", "Roost", "Tempest Swoop")
+            BattleType.BEAST -> listOf("Quick Pounce", "Feral Slash", "Wild Brace", "Apex Crunch")
+            BattleType.AERIAL -> listOf("Wing Dart", "Talon Dive", "Feather Guard", "Tempest Swoop")
             BattleType.AQUA -> listOf("Aqua Jet", "Hydro Tail", "Tide Mend", "Abyssal Surge")
             BattleType.SWARM -> listOf("Buzz Dash", "Mandible Bite", "Chitin Guard", "Venom Swarm")
             BattleType.VENOM -> listOf("Scale Snap", "Toxic Fang", "Shed Skin", "Viper Nova")
@@ -299,8 +314,8 @@ object BattleEngine {
         val baseSig = if (seed % 2 == 0 && shortName != null) "$shortName Strike" else sigName
 
         val moves = mutableListOf(
-            BattleMove(quickName, power = 32, maxPp = 25, currentPp = 25, accuracy = 100, type = type, kind = MoveKind.PRIORITY),
-            BattleMove(mainName, power = 52, maxPp = 15, currentPp = 15, accuracy = 95, type = type, kind = MoveKind.PHYSICAL)
+            BattleMove(quickName, power = 35, maxPp = 25, currentPp = 25, accuracy = 100, type = type, kind = MoveKind.PRIORITY),
+            BattleMove(mainName, power = 58, maxPp = 15, currentPp = 15, accuracy = 95, type = type, kind = MoveKind.PHYSICAL)
         )
         if (level >= 24) {
             moves.add(BattleMove(healName, power = 0, maxPp = 5, currentPp = 5, accuracy = 100, type = type, kind = MoveKind.HEAL))
@@ -310,10 +325,10 @@ object BattleEngine {
             moves.add(
                 BattleMove(
                     name = if (mastered) "Primal $baseSig" else baseSig,
-                    power = if (mastered) 88 else 74,
+                    power = if (mastered) 94 else 78,
                     maxPp = 5,
                     currentPp = 5,
-                    accuracy = if (mastered) 92 else 88,
+                    accuracy = if (mastered) 88 else 84,
                     type = type,
                     kind = MoveKind.SIGNATURE
                 )
@@ -347,19 +362,19 @@ object BattleEngine {
     }
 
     private val aiTrainers = listOf(
-        AiTrainerProfile("Ranger Aria", "Forest Warden", "Balanced", setOf("Animals", "Birds")),
-        AiTrainerProfile("Scout Kai", "Coastal Tracker", "Aggressive", setOf("Fish", "Birds")),
-        AiTrainerProfile("Dr. Rowan", "Herpetology & Bug Ace", "Tactical", setOf("Reptiles", "Insects")),
-        AiTrainerProfile("Champion Rex", "Apex Predator Master", "Elite", setOf("Animals", "Reptiles", "Birds"))
+        AiTrainerProfile("Ranger Aria", "Forest Warden", "Hard", setOf("Animals", "Birds"), potionCount = 1),
+        AiTrainerProfile("Scout Kai", "Coastal Tracker", "Aggressive", setOf("Fish", "Birds"), potionCount = 1),
+        AiTrainerProfile("Dr. Rowan", "Herpetology & Bug Ace", "Tactical", setOf("Reptiles", "Insects"), potionCount = 2),
+        AiTrainerProfile("Champion Rex", "Apex Predator Master", "Elite", setOf("Animals", "Reptiles", "Birds"), potionCount = 2)
     )
 
     fun generateAiEncounter(teamSize: Int = 3): Pair<AiTrainerProfile, List<BattleFighter>> {
         val trainer = aiTrainers.random()
         val scale = when (trainer.difficultyLabel) {
-            "Elite" -> 1.05f
-            "Tactical" -> 0.99f
-            "Aggressive" -> 0.95f
-            else -> 0.91f
+            "Elite" -> 1.14f
+            "Tactical" -> 1.07f
+            "Aggressive" -> 1.03f
+            else -> 0.99f
         }
         val thematicPool = DefaultSpeciesList.list.filter {
             it.imageUrl.isNotBlank() &&
@@ -390,25 +405,60 @@ object BattleEngine {
         return trainer to team
     }
 
-    fun chooseAiMove(aiActive: BattleFighter, playerActive: BattleFighter): BattleMove {
+    /**
+     * Hard-mode tactical AI decision:
+     * 1) Uses a Potion if HP < 32% and potions remain.
+     * 2) Switches to a counter-type bench fighter if current matchup is unfavorable.
+     * 3) Otherwise picks the highest expected-value attack (or Heal/Guard when behind).
+     */
+    fun chooseAiAction(
+        aiTeam: List<BattleFighter>,
+        aiIndex: Int,
+        playerActive: BattleFighter,
+        aiPotionsLeft: Int
+    ): AiTurnAction {
+        val aiActive = aiTeam[aiIndex]
+
+        // 1. Tactical Potion when low HP
+        if (aiPotionsLeft > 0 && aiActive.hpFraction in 0.01f..0.32f && Random.nextFloat() < 0.78f) {
+            return AiTurnAction.UsePotion
+        }
+
+        // 2. Tactical Switch if player has type advantage and AI has a healthy counter
+        val playerOffMult = typeMultiplier(playerActive.type, aiActive.type)
+        val aiOffMult = typeMultiplier(aiActive.type, playerActive.type)
+        if (playerOffMult >= 1.5f && aiOffMult <= 1.0f && aiActive.hpFraction > 0.35f) {
+            val counterIdx = aiTeam.indices.firstOrNull { idx ->
+                idx != aiIndex &&
+                    !aiTeam[idx].isFainted &&
+                    typeMultiplier(aiTeam[idx].type, playerActive.type) >= 1.5f &&
+                    typeMultiplier(playerActive.type, aiTeam[idx].type) <= 1.0f
+            }
+            if (counterIdx != null && Random.nextFloat() < 0.65f) {
+                return AiTurnAction.SwitchTo(counterIdx)
+            }
+        }
+
+        // 3. Choose best move
         val usable = aiActive.moves.filter { it.hasPp }
-        if (usable.isEmpty()) return aiActive.moves.first()
+        if (usable.isEmpty()) return AiTurnAction.UseMove(aiActive.moves.first())
 
         val healMove = usable.firstOrNull { it.kind == MoveKind.HEAL }
-        if (healMove != null && aiActive.hpFraction < 0.36f && Random.nextFloat() < 0.65f) {
-            return healMove
+        if (healMove != null && aiActive.hpFraction < 0.42f && Random.nextFloat() < 0.65f) {
+            return AiTurnAction.UseMove(healMove)
         }
 
         val priorityMove = usable.firstOrNull { it.kind == MoveKind.PRIORITY }
-        if (priorityMove != null && playerActive.hpFraction < 0.25f) {
-            return priorityMove
+        if (priorityMove != null && playerActive.hpFraction < 0.24f) {
+            return AiTurnAction.UseMove(priorityMove)
         }
 
         val attacks = usable.filter { it.kind != MoveKind.HEAL }
-        if (attacks.isEmpty()) return usable.first()
+        val bestAttack = attacks.maxByOrNull { move ->
+            val expected = move.power * typeMultiplier(move.type, playerActive.type) * (move.accuracy / 100f)
+            expected * (0.90f + Random.nextFloat() * 0.20f)
+        } ?: usable.first()
 
-        return attacks.maxByOrNull { move ->
-            move.power * typeMultiplier(move.type, playerActive.type) * (0.85f + Random.nextFloat() * 0.3f)
-        } ?: attacks.first()
+        return AiTurnAction.UseMove(bestAttack)
     }
 }

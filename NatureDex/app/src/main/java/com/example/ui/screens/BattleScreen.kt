@@ -486,6 +486,7 @@ private fun RetroTurnBattleArena(
     var playerTeam by remember(playerInitialTeam) { mutableStateOf(playerInitialTeam) }
     var aiTeam by remember(aiInitialTeam) { mutableStateOf(aiInitialTeam) }
     var bagItems by remember(playerInitialTeam) { mutableStateOf(initialBagItems) }
+    var aiPotionsLeft by remember(aiInitialTeam) { mutableIntStateOf(aiTrainer.potionCount) }
 
     var playerIdx by remember(playerInitialTeam) { mutableIntStateOf(0) }
     var aiIdx by remember(aiInitialTeam) { mutableIntStateOf(0) }
@@ -535,18 +536,26 @@ private fun RetroTurnBattleArena(
         delay(650)
 
         if (move.kind == MoveKind.HEAL) {
-            val healAmt = (atk.maxHp * 0.32f).toInt().coerceAtLeast(22)
+            val healAmt = (atk.maxHp * 0.26f).toInt().coerceAtLeast(20)
             if (isPlayerAttacking) {
                 playerTeam = playerTeam.toMutableList().also {
-                    it[playerIdx] = it[playerIdx].copy(currentHp = (it[playerIdx].currentHp + healAmt).coerceAtMost(atk.maxHp))
+                    val cur = it[playerIdx]
+                    it[playerIdx] = cur.copy(
+                        currentHp = (cur.currentHp + healAmt).coerceAtMost(atk.maxHp),
+                        defenseBoost = (cur.defenseBoost + 0.15f).coerceAtMost(1.6f)
+                    )
                 }
             } else {
                 aiTeam = aiTeam.toMutableList().also {
-                    it[aiIdx] = it[aiIdx].copy(currentHp = (it[aiIdx].currentHp + healAmt).coerceAtMost(atk.maxHp))
+                    val cur = it[aiIdx]
+                    it[aiIdx] = cur.copy(
+                        currentHp = (cur.currentHp + healAmt).coerceAtMost(atk.maxHp),
+                        defenseBoost = (cur.defenseBoost + 0.15f).coerceAtMost(1.6f)
+                    )
                 }
             }
             SoundEffectsManager.playSound(context, SoundEffectsManager.SoundType.WOBBLE)
-            battleLog = "${atk.name} restored $healAmt HP!"
+            battleLog = "${atk.name} healed $healAmt HP & raised Defense!"
             delay(750)
             return false
         }
@@ -632,27 +641,53 @@ private fun RetroTurnBattleArena(
 
         scope.launch {
             val pCur = playerTeam[playerIdx]
-            val aCur = aiTeam[aiIdx]
-            val aiMove = BattleEngine.chooseAiMove(aCur, pCur)
+            val aiAction = BattleEngine.chooseAiAction(aiTeam, aiIdx, pCur, aiPotionsLeft)
 
-            val pPriority = if (move.kind == MoveKind.PRIORITY) 1 else 0
-            val aPriority = if (aiMove.kind == MoveKind.PRIORITY) 1 else 0
-            val playerFirst = when {
-                pPriority != aPriority -> pPriority > aPriority
-                else -> pCur.speed >= aCur.speed
-            }
-
-            if (playerFirst) {
-                val fainted = executeSingleMove(isPlayerAttacking = true, move = move)
-                if (!handlePostTurnFaints() && !fainted) {
-                    executeSingleMove(isPlayerAttacking = false, move = aiMove)
-                    handlePostTurnFaints()
-                }
-            } else {
-                val fainted = executeSingleMove(isPlayerAttacking = false, move = aiMove)
-                if (!handlePostTurnFaints() && !fainted) {
+            when (aiAction) {
+                is AiTurnAction.UsePotion -> {
+                    aiPotionsLeft = (aiPotionsLeft - 1).coerceAtLeast(0)
+                    val curAi = aiTeam[aiIdx]
+                    aiTeam = aiTeam.toMutableList().also {
+                        it[aiIdx] = curAi.copy(currentHp = (curAi.currentHp + 60).coerceAtMost(curAi.maxHp))
+                    }
+                    SoundEffectsManager.playSound(context, SoundEffectsManager.SoundType.WOBBLE)
+                    battleLog = "${aiTrainer.name} used a Potion on ${curAi.name}!"
+                    delay(750)
                     executeSingleMove(isPlayerAttacking = true, move = move)
                     handlePostTurnFaints()
+                }
+
+                is AiTurnAction.SwitchTo -> {
+                    aiIdx = aiAction.targetIndex
+                    battleLog = "${aiTrainer.name} withdrew and sent out ${aiTeam[aiIdx].name}!"
+                    delay(750)
+                    executeSingleMove(isPlayerAttacking = true, move = move)
+                    handlePostTurnFaints()
+                }
+
+                is AiTurnAction.UseMove -> {
+                    val aCur = aiTeam[aiIdx]
+                    val aiMove = aiAction.move
+                    val pPriority = if (move.kind == MoveKind.PRIORITY) 1 else 0
+                    val aPriority = if (aiMove.kind == MoveKind.PRIORITY) 1 else 0
+                    val playerFirst = when {
+                        pPriority != aPriority -> pPriority > aPriority
+                        else -> pCur.speed >= aCur.speed
+                    }
+
+                    if (playerFirst) {
+                        val fainted = executeSingleMove(isPlayerAttacking = true, move = move)
+                        if (!handlePostTurnFaints() && !fainted) {
+                            executeSingleMove(isPlayerAttacking = false, move = aiMove)
+                            handlePostTurnFaints()
+                        }
+                    } else {
+                        val fainted = executeSingleMove(isPlayerAttacking = false, move = aiMove)
+                        if (!handlePostTurnFaints() && !fainted) {
+                            executeSingleMove(isPlayerAttacking = true, move = move)
+                            handlePostTurnFaints()
+                        }
+                    }
                 }
             }
 
@@ -686,8 +721,24 @@ private fun RetroTurnBattleArena(
             SoundEffectsManager.playSound(context, SoundEffectsManager.SoundType.WOBBLE)
             delay(800)
 
-            val aiMove = BattleEngine.chooseAiMove(aiTeam[aiIdx], playerTeam[playerIdx])
-            executeSingleMove(isPlayerAttacking = false, move = aiMove)
+            val aiAction = BattleEngine.chooseAiAction(aiTeam, aiIdx, playerTeam[playerIdx], aiPotionsLeft)
+            when (aiAction) {
+                is AiTurnAction.UseMove -> executeSingleMove(isPlayerAttacking = false, move = aiAction.move)
+                is AiTurnAction.SwitchTo -> {
+                    aiIdx = aiAction.targetIndex
+                    battleLog = "${aiTrainer.name} sent out ${aiTeam[aiIdx].name}!"
+                    delay(750)
+                }
+                is AiTurnAction.UsePotion -> {
+                    aiPotionsLeft = (aiPotionsLeft - 1).coerceAtLeast(0)
+                    val curAi = aiTeam[aiIdx]
+                    aiTeam = aiTeam.toMutableList().also {
+                        it[aiIdx] = curAi.copy(currentHp = (curAi.currentHp + 60).coerceAtMost(curAi.maxHp))
+                    }
+                    battleLog = "${aiTrainer.name} used a Potion on ${curAi.name}!"
+                    delay(750)
+                }
+            }
             handlePostTurnFaints()
             if (!isFinished) {
                 battleLog = "What will ${playerTeam[playerIdx].name} do?"
@@ -706,8 +757,24 @@ private fun RetroTurnBattleArena(
             battleLog = "Go! ${playerTeam[targetIndex].name}!"
             delay(800)
 
-            val aiMove = BattleEngine.chooseAiMove(aiTeam[aiIdx], playerTeam[playerIdx])
-            executeSingleMove(isPlayerAttacking = false, move = aiMove)
+            val aiAction = BattleEngine.chooseAiAction(aiTeam, aiIdx, playerTeam[playerIdx], aiPotionsLeft)
+            when (aiAction) {
+                is AiTurnAction.UseMove -> executeSingleMove(isPlayerAttacking = false, move = aiAction.move)
+                is AiTurnAction.SwitchTo -> {
+                    aiIdx = aiAction.targetIndex
+                    battleLog = "${aiTrainer.name} sent out ${aiTeam[aiIdx].name}!"
+                    delay(750)
+                }
+                is AiTurnAction.UsePotion -> {
+                    aiPotionsLeft = (aiPotionsLeft - 1).coerceAtLeast(0)
+                    val curAi = aiTeam[aiIdx]
+                    aiTeam = aiTeam.toMutableList().also {
+                        it[aiIdx] = curAi.copy(currentHp = (curAi.currentHp + 60).coerceAtMost(curAi.maxHp))
+                    }
+                    battleLog = "${aiTrainer.name} used a Potion on ${curAi.name}!"
+                    delay(750)
+                }
+            }
             handlePostTurnFaints()
             if (!isFinished) {
                 battleLog = "What will ${playerTeam[playerIdx].name} do?"
