@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -195,7 +196,10 @@ fun CollectionScreen(viewModel: NatureDexViewModel) {
 }
 
 @Composable
-fun CapturedItemRow(creature: CapturedCreature) {
+fun CapturedItemRow(
+    creature: CapturedCreature,
+    onClick: (() -> Unit)? = null
+) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val dateStr = remember(creature.dateCaptured) {
         val sdf = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault())
@@ -203,7 +207,9 @@ fun CapturedItemRow(creature: CapturedCreature) {
     }
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),

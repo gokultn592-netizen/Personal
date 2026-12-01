@@ -104,6 +104,7 @@ dependencies {
   implementation(libs.maplibre.android)
   implementation(libs.mlkit.objectdetection)
   implementation(libs.mlkit.imagelabeling)
+  implementation(libs.mlkit.subject.segmentation)
   implementation(libs.tensorflow.lite)
   implementation(libs.sceneview)
   implementation(libs.okhttp)

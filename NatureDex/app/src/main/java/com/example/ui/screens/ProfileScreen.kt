@@ -1084,7 +1084,36 @@ fun ProfileScreen(viewModel: NatureDexViewModel) {
                                         .fillMaxWidth()
                                         .padding(horizontal = 16.dp, vertical = 6.dp)
                                 ) {
-                                    CapturedItemRow(creature = creature)
+                                    CapturedItemRow(
+                                        creature = creature,
+                                        onClick = {
+                                            val matchedBase = com.example.data.DefaultSpeciesList.list.firstOrNull { base ->
+                                                base.id == creature.speciesId ||
+                                                    base.scientificName.equals(creature.scientificName, ignoreCase = true) ||
+                                                    base.name.equals(creature.name, ignoreCase = true)
+                                            }
+                                            viewModel.showSpeciesDetail(
+                                                com.example.data.DefaultSpecies(
+                                                    id = creature.speciesId,
+                                                    name = creature.name,
+                                                    scientificName = creature.scientificName,
+                                                    category = creature.category,
+                                                    rarity = creature.rarity,
+                                                    threatLevel = creature.threatLevel,
+                                                    imageUrl = creature.imageUrl,
+                                                    habitat = matchedBase?.habitat ?: "Wild Habitat",
+                                                    diet = matchedBase?.diet ?: "Natural Ecosystem Diet",
+                                                    distribution = matchedBase?.distribution ?: "Regional Observation",
+                                                    iucnStatus = matchedBase?.iucnStatus ?: "Least Concern",
+                                                    funFacts = listOf(
+                                                        "Captured on ${java.text.SimpleDateFormat("dd MMM yyyy, hh:mm a", java.util.Locale.getDefault()).format(java.util.Date(creature.dateCaptured))}.",
+                                                        "GPS: ${String.format(java.util.Locale.US, "%.4f, %.4f", creature.latitude, creature.longitude)}",
+                                                        "Captured using: ${creature.capturedWithTool}"
+                                                    )
+                                                )
+                                            )
+                                        }
+                                    )
                                 }
                             }
                         }

@@ -46,6 +46,7 @@ biometric = "1.2.0-alpha05"
 maplibreAndroid = "11.5.0"
 mlkitObjectDetection = "17.0.2"
 mlkitImageLabeling = "17.0.9"
+mlkitSubjectSegmentation = "16.0.0-beta1"
 tensorflowLite = "2.16.1"
 sceneview = "2.3.0"
 
@@ -105,6 +106,7 @@ biometric = { group = "androidx.biometric", name = "biometric", version.ref = "b
 maplibre-android = { group = "org.maplibre.gl", name = "android-sdk", version.ref = "maplibreAndroid" }
 mlkit-objectdetection = { group = "com.google.mlkit", name = "object-detection", version.ref = "mlkitObjectDetection" }
 mlkit-imagelabeling = { group = "com.google.mlkit", name = "image-labeling", version.ref = "mlkitImageLabeling" }
+mlkit-subject-segmentation = { group = "com.google.android.gms", name = "play-services-mlkit-subject-segmentation", version.ref = "mlkitSubjectSegmentation" }
 tensorflow-lite = { group = "org.tensorflow", name = "tensorflow-lite", version.ref = "tensorflowLite" }
 sceneview = { group = "io.github.sceneview", name = "sceneview", version.ref = "sceneview" }
 
