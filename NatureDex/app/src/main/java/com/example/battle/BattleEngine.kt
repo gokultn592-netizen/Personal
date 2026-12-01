@@ -2,6 +2,7 @@ package com.example.battle
 
 import androidx.compose.ui.graphics.Color
 import com.example.data.CapturedCreature
+import com.example.data.DefaultSpeciesList
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -33,12 +34,32 @@ enum class BattleType(
     }
 }
 
+enum class MoveKind {
+    PHYSICAL,
+    PRIORITY,
+    HEAL,
+    SIGNATURE
+}
+
 data class BattleMove(
     val name: String,
     val power: Int,
-    val energyDelta: Int, // +gain for fast move, -100 for charged move
+    val maxPp: Int,
+    val currentPp: Int,
+    val accuracy: Int,
     val type: BattleType,
-    val isCharged: Boolean
+    val kind: MoveKind
+) {
+    val hasPp: Boolean get() = currentPp > 0
+}
+
+data class BattleBagItem(
+    val id: String,
+    val name: String,
+    val description: String,
+    val healAmount: Int,
+    val attackBoost: Float,
+    val remaining: Int
 )
 
 data class BattleFighter(
@@ -51,14 +72,14 @@ data class BattleFighter(
     val rarity: String,
     val threatLevel: String,
     val type: BattleType,
-    val cp: Int,
+    val level: Int,
     val maxHp: Int,
     val currentHp: Int,
     val attack: Int,
     val defense: Int,
-    val fastMove: BattleMove,
-    val chargedMove: BattleMove,
-    val energy: Int = 0
+    val speed: Int,
+    val attackBoost: Float = 1.0f,
+    val moves: List<BattleMove>
 ) {
     val isFainted: Boolean get() = currentHp <= 0
     val hpFraction: Float get() = (currentHp.toFloat() / maxHp.coerceAtLeast(1)).coerceIn(0f, 1f)
@@ -70,63 +91,89 @@ data class AiTrainerProfile(
     val difficultyLabel: String
 )
 
+data class DamageResult(
+    val damage: Int,
+    val multiplier: Float,
+    val isCritical: Boolean,
+    val missed: Boolean
+)
+
 object BattleEngine {
+
+    fun defaultBagItems(): List<BattleBagItem> = listOf(
+        BattleBagItem("potion", "Field Potion", "Restores 45 HP", healAmount = 45, attackBoost = 0f, remaining = 2),
+        BattleBagItem("super_herb", "Super Herb", "Restores 90 HP", healAmount = 90, attackBoost = 0f, remaining = 1),
+        BattleBagItem("focus_berry", "Focus Berry", "+25% Attack", healAmount = 0, attackBoost = 0.25f, remaining = 1)
+    )
 
     fun typeMultiplier(attacker: BattleType, defender: BattleType): Float {
         return when (attacker) {
             BattleType.BEAST -> when (defender) {
-                BattleType.SWARM, BattleType.FLORA -> 1.5f
-                BattleType.AQUA -> 0.72f
+                BattleType.SWARM, BattleType.FLORA -> 1.6f
+                BattleType.AQUA -> 0.65f
                 else -> 1.0f
             }
             BattleType.AERIAL -> when (defender) {
-                BattleType.SWARM, BattleType.AQUA -> 1.5f
-                BattleType.VENOM -> 0.72f
+                BattleType.SWARM, BattleType.AQUA -> 1.6f
+                BattleType.VENOM -> 0.65f
                 else -> 1.0f
             }
             BattleType.AQUA -> when (defender) {
-                BattleType.BEAST, BattleType.VENOM -> 1.5f
-                BattleType.FLORA -> 0.72f
+                BattleType.BEAST, BattleType.VENOM -> 1.6f
+                BattleType.FLORA -> 0.65f
                 else -> 1.0f
             }
             BattleType.SWARM -> when (defender) {
-                BattleType.FLORA, BattleType.BEAST -> 1.5f
-                BattleType.AERIAL -> 0.72f
+                BattleType.FLORA, BattleType.BEAST -> 1.6f
+                BattleType.AERIAL -> 0.65f
                 else -> 1.0f
             }
             BattleType.VENOM -> when (defender) {
-                BattleType.AERIAL, BattleType.BEAST -> 1.5f
-                BattleType.AQUA -> 0.72f
+                BattleType.AERIAL, BattleType.BEAST -> 1.6f
+                BattleType.AQUA -> 0.65f
                 else -> 1.0f
             }
             BattleType.FLORA -> when (defender) {
-                BattleType.AQUA, BattleType.VENOM -> 1.5f
-                BattleType.BEAST -> 0.72f
+                BattleType.AQUA, BattleType.VENOM -> 1.6f
+                BattleType.BEAST -> 0.65f
                 else -> 1.0f
             }
         }
     }
 
-    fun effectivenessLabel(multiplier: Float): String? {
+    fun effectivenessText(multiplier: Float): String? {
         return when {
-            multiplier >= 1.4f -> "SUPER EFFECTIVE!"
-            multiplier <= 0.8f -> "NOT VERY EFFECTIVE"
+            multiplier >= 1.4f -> "It's super effective!"
+            multiplier <= 0.75f -> "It's not very effective..."
             else -> null
         }
     }
 
-    fun calculateDamage(
+    fun calculateTurnDamage(
         attacker: BattleFighter,
         defender: BattleFighter,
-        move: BattleMove,
-        isShielded: Boolean = false
-    ): Pair<Int, Float> {
-        if (isShielded) return 1 to 1.0f
-        val mult = typeMultiplier(move.type, defender.type)
-        val raw = (move.power * (attacker.attack.toFloat() / defender.defense.coerceAtLeast(8)) * 0.55f) * mult
-        val variance = Random.nextFloat() * 0.14f + 0.93f // 0.93..1.07
-        val dmg = max(2, (raw * variance).roundToInt())
-        return dmg to mult
+        move: BattleMove
+    ): DamageResult {
+        if (Random.nextInt(100) >= move.accuracy) {
+            return DamageResult(damage = 0, multiplier = 1f, isCritical = false, missed = true)
+        }
+        val typeMult = typeMultiplier(move.type, defender.type)
+        val stab = if (move.type == attacker.type) 1.25f else 1.0f
+        val isCrit = Random.nextFloat() < 0.09f
+        val critMult = if (isCrit) 1.5f else 1.0f
+
+        val levelFactor = (2f * attacker.level / 5f + 2f)
+        val effectiveAtk = attacker.attack * attacker.attackBoost
+        val base = ((levelFactor * move.power * (effectiveAtk / defender.defense.coerceAtLeast(10))) / 26f) + 2f
+        val variance = Random.nextFloat() * 0.14f + 0.88f
+        val dmg = max(3, (base * typeMult * stab * critMult * variance).roundToInt())
+
+        return DamageResult(
+            damage = dmg,
+            multiplier = typeMult,
+            isCritical = isCrit,
+            missed = false
+        )
     }
 
     fun fromCapturedCreature(creature: CapturedCreature): BattleFighter {
@@ -156,26 +203,32 @@ object BattleEngine {
         val type = BattleType.fromCategory(category)
         val seed = abs(speciesId * 31 + name.hashCode())
 
+        val rarityLevel = when (rarity.lowercase()) {
+            "legendary" -> 38
+            "rare" -> 30
+            "uncommon" -> 24
+            else -> 18
+        }
+        val level = (rarityLevel + (seed % 7)).coerceIn(15, 48)
+
         val rarityMult = when (rarity.lowercase()) {
-            "legendary" -> 1.42f
-            "rare" -> 1.24f
-            "uncommon" -> 1.12f
+            "legendary" -> 1.38f
+            "rare" -> 1.22f
+            "uncommon" -> 1.10f
             else -> 1.0f
         }
         val threatMult = when (threatLevel.lowercase()) {
-            "deadly" -> 1.35f
-            "high" -> 1.20f
-            "medium" -> 1.08f
+            "deadly" -> 1.32f
+            "high" -> 1.18f
+            "medium" -> 1.06f
             "low" -> 0.96f
             else -> 0.88f
         }
 
-        val atk = (((16 + (seed % 7)) * rarityMult * threatMult * powerScale)).roundToInt().coerceIn(12, 42)
-        val def = (((14 + ((seed / 7) % 7)) * rarityMult * powerScale)).roundToInt().coerceIn(10, 36)
-        val maxHp = (((125 + ((seed / 13) % 35)) * rarityMult * powerScale)).roundToInt().coerceIn(100, 240)
-        val cp = (atk * 22 + def * 14 + maxHp * 5)
-
-        val (fastName, chargedName) = pickMovesForSpecies(type, name, seed)
+        val atk = ((18 + (seed % 8)) * rarityMult * threatMult * powerScale).roundToInt().coerceIn(14, 48)
+        val def = ((16 + ((seed / 7) % 8)) * rarityMult * powerScale).roundToInt().coerceIn(12, 42)
+        val spd = ((16 + ((seed / 11) % 12)) * rarityMult * powerScale).roundToInt().coerceIn(12, 48)
+        val maxHp = ((105 + ((seed / 13) % 30)) * rarityMult * powerScale).roundToInt().coerceIn(90, 210)
 
         return BattleFighter(
             uid = uid,
@@ -187,168 +240,84 @@ object BattleEngine {
             rarity = rarity,
             threatLevel = threatLevel,
             type = type,
-            cp = cp,
+            level = level,
             maxHp = maxHp,
             currentHp = maxHp,
             attack = atk,
             defense = def,
-            fastMove = BattleMove(
-                name = fastName,
-                power = 12,
-                energyDelta = 20,
-                type = type,
-                isCharged = false
-            ),
-            chargedMove = BattleMove(
-                name = chargedName,
-                power = 52,
-                energyDelta = -100,
-                type = type,
-                isCharged = true
-            )
+            speed = spd,
+            moves = buildFourMoves(type, name, seed)
         )
     }
 
-    private fun pickMovesForSpecies(type: BattleType, name: String, seed: Int): Pair<String, String> {
-        val fastPool = when (type) {
-            BattleType.BEAST -> listOf("Feral Claw", "Wild Bite", "Savage Dash")
-            BattleType.AERIAL -> listOf("Wing Gust", "Talon Peck", "Sky Dart")
-            BattleType.AQUA -> listOf("Aqua Snap", "Tail Splash", "Ripple Strike")
-            BattleType.SWARM -> listOf("Mandible Bite", "Buzz Rush", "Sting Jab")
-            BattleType.VENOM -> listOf("Scale Whip", "Fang Strike", "Viper Lunge")
-            BattleType.FLORA -> listOf("Vine Lash", "Leaf Cutter", "Thorn Flick")
-        }
-        val chargedPool = when (type) {
-            BattleType.BEAST -> listOf("Apex Pounce", "Primal Roar", "Predator Crush")
-            BattleType.AERIAL -> listOf("Tempest Dive", "Cyclone Swoop", "Gale Barrage")
-            BattleType.AQUA -> listOf("Tidal Surge", "Abyssal Crunch", "Riptide Slam")
-            BattleType.SWARM -> listOf("Venom Swarm", "Carapace Blitz", "Acid Stinger")
-            BattleType.VENOM -> listOf("Toxic Fang", "Serpent Coil", "Venom Nova")
-            BattleType.FLORA -> listOf("Solar Bloom", "Briar Storm", "Spore Burst")
+    private fun buildFourMoves(type: BattleType, name: String, seed: Int): List<BattleMove> {
+        val (quickName, mainName, healName, sigName) = when (type) {
+            BattleType.BEAST -> listOf("Quick Pounce", "Feral Slash", "Wild Rest", "Apex Crunch")
+            BattleType.AERIAL -> listOf("Wing Dart", "Talon Dive", "Roost", "Tempest Swoop")
+            BattleType.AQUA -> listOf("Aqua Jet", "Hydro Tail", "Tide Mend", "Abyssal Surge")
+            BattleType.SWARM -> listOf("Buzz Dash", "Mandible Bite", "Chitin Guard", "Venom Swarm")
+            BattleType.VENOM -> listOf("Scale Snap", "Toxic Fang", "Shed Skin", "Viper Nova")
+            BattleType.FLORA -> listOf("Leaf Flick", "Vine Whip", "Synthesis", "Solar Bloom")
         }
         val shortName = name.split(" ").lastOrNull()?.takeIf { it.length in 3..9 }
-        val fast = fastPool[seed % fastPool.size]
-        val charged = if (seed % 3 == 0 && shortName != null) {
-            "$shortName Strike"
-        } else {
-            chargedPool[(seed / 5) % chargedPool.size]
-        }
-        return fast to charged
+        val finalSig = if (seed % 2 == 0 && shortName != null) "$shortName Strike" else sigName
+
+        return listOf(
+            BattleMove(quickName, power = 32, maxPp = 25, currentPp = 25, accuracy = 100, type = type, kind = MoveKind.PRIORITY),
+            BattleMove(mainName, power = 52, maxPp = 15, currentPp = 15, accuracy = 95, type = type, kind = MoveKind.PHYSICAL),
+            BattleMove(healName, power = 0, maxPp = 5, currentPp = 5, accuracy = 100, type = type, kind = MoveKind.HEAL),
+            BattleMove(finalSig, power = 76, maxPp = 5, currentPp = 5, accuracy = 88, type = type, kind = MoveKind.SIGNATURE)
+        )
     }
 
     fun generateLoanerPlayerTeam(): List<BattleFighter> {
-        return listOf(
+        val verified = DefaultSpeciesList.list.filter { it.imageUrl.isNotBlank() }
+        val picks = listOfNotNull(
+            verified.firstOrNull { it.category == "Animals" },
+            verified.firstOrNull { it.category == "Birds" },
+            verified.firstOrNull { it.category == "Insects" || it.category == "Reptiles" }
+        ).ifEmpty { verified.take(3) }
+
+        return picks.mapIndexed { idx, sp ->
             buildFighter(
-                uid = "loaner_1",
-                speciesId = 41963,
-                name = "Bengal Tiger",
-                scientificName = "Panthera tigris",
-                category = "Animals",
-                imageUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/1/17/Tiger_in_Ranthambhore.jpg/640px-Tiger_in_Ranthambhore.jpg",
-                rarity = "Rare",
-                threatLevel = "High"
-            ),
-            buildFighter(
-                uid = "loaner_2",
-                speciesId = 5305,
-                name = "Bald Eagle",
-                scientificName = "Haliaeetus leucocephalus",
-                category = "Birds",
-                imageUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/1/1a/About_to_Launch_%2826075320352%29.jpg/640px-About_to_Launch_%2826075320352%29.jpg",
-                rarity = "Rare",
-                threatLevel = "Medium"
-            ),
-            buildFighter(
-                uid = "loaner_3",
-                speciesId = 47219,
-                name = "Monarch Butterfly",
-                scientificName = "Danaus plexippus",
-                category = "Insects",
-                imageUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/6/63/Monarch_In_May.jpg/640px-Monarch_In_May.jpg",
-                rarity = "Uncommon",
-                threatLevel = "None"
+                uid = "loaner_${idx}_${sp.id}",
+                speciesId = sp.id,
+                name = sp.name,
+                scientificName = sp.scientificName,
+                category = sp.category,
+                imageUrl = sp.imageUrl,
+                rarity = sp.rarity,
+                threatLevel = sp.threatLevel
             )
-        )
+        }
     }
 
     private val aiTrainers = listOf(
         AiTrainerProfile("Ranger Aria", "Forest Warden", "Balanced"),
         AiTrainerProfile("Scout Kai", "Coastal Tracker", "Aggressive"),
         AiTrainerProfile("Dr. Rowan", "Field Biologist", "Tactical"),
-        AiTrainerProfile("Apex Hunter Rex", "Savanna Ace", "Elite")
-    )
-
-    private data class WildAiTemplate(
-        val id: Int,
-        val name: String,
-        val sci: String,
-        val cat: String,
-        val url: String,
-        val rarity: String,
-        val threat: String
-    )
-
-    private val aiWildPool = listOf(
-        WildAiTemplate(
-            41963, "Bengal Tiger", "Panthera tigris", "Animals",
-            "https://upload.wikimedia.org/wikipedia/commons/thumb/1/17/Tiger_in_Ranthambhore.jpg/640px-Tiger_in_Ranthambhore.jpg",
-            "Rare", "Deadly"
-        ),
-        WildAiTemplate(
-            42069, "Gray Wolf", "Canis lupus", "Animals",
-            "https://upload.wikimedia.org/wikipedia/commons/thumb/5/5f/Kolm%C3%A5rden_Wolf.jpg/640px-Kolm%C3%A5rden_Wolf.jpg",
-            "Uncommon", "High"
-        ),
-        WildAiTemplate(
-            5212, "Peregrine Falcon", "Falco peregrinus", "Birds",
-            "https://upload.wikimedia.org/wikipedia/commons/thumb/9/9a/Falco_peregrinus_good_-_Christopher_Watson.jpg/640px-Falco_peregrinus_good_-_Christopher_Watson.jpg",
-            "Rare", "Medium"
-        ),
-        WildAiTemplate(
-            2140, "King Cobra", "Ophiophagus hannah", "Reptiles",
-            "https://upload.wikimedia.org/wikipedia/commons/thumb/4/4d/12_-_The_Mystical_King_Cobra_and_Coffee_Forests.jpg/640px-12_-_The_Mystical_King_Cobra_and_Coffee_Forests.jpg",
-            "Rare", "Deadly"
-        ),
-        WildAiTemplate(
-            47219, "Emperor Dragonfly", "Anax imperator", "Insects",
-            "https://upload.wikimedia.org/wikipedia/commons/thumb/0/03/Anax_imperator_qtl1.jpg/640px-Anax_imperator_qtl1.jpg",
-            "Uncommon", "Low"
-        ),
-        WildAiTemplate(
-            49644, "Clownfish", "Amphiprion ocellaris", "Fish",
-            "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ad/Amphiprion_ocellaris_%28Clown_anemonefish%29_by_Nick_Hobgood.jpg/640px-Amphiprion_ocellaris_%28Clown_anemonefish%29_by_Nick_Hobgood.jpg",
-            "Common", "None"
-        ),
-        WildAiTemplate(
-            47794, "Venus Flytrap", "Dionaea muscipula", "Plants",
-            "https://upload.wikimedia.org/wikipedia/commons/thumb/3/37/Venus_Flytrap_showing_trigger_hairs.jpg/640px-Venus_Flytrap_showing_trigger_hairs.jpg",
-            "Rare", "Low"
-        ),
-        WildAiTemplate(
-            43694, "African Lion", "Panthera leo", "Animals",
-            "https://upload.wikimedia.org/wikipedia/commons/thumb/7/73/Lion_waiting_in_Namibia.jpg/640px-Lion_waiting_in_Namibia.jpg",
-            "Rare", "Deadly"
-        )
+        AiTrainerProfile("Ace Hunter Rex", "Savanna Champion", "Elite")
     )
 
     fun generateAiEncounter(teamSize: Int = 3): Pair<AiTrainerProfile, List<BattleFighter>> {
         val trainer = aiTrainers.random()
         val scale = when (trainer.difficultyLabel) {
-            "Elite" -> 1.06f
-            "Tactical" -> 1.00f
-            "Aggressive" -> 0.96f
-            else -> 0.92f
+            "Elite" -> 1.04f
+            "Tactical" -> 0.98f
+            "Aggressive" -> 0.95f
+            else -> 0.90f
         }
-        val team = aiWildPool.shuffled().take(teamSize.coerceIn(1, 3)).mapIndexed { idx, tpl ->
+        val pool = DefaultSpeciesList.list.filter { it.imageUrl.isNotBlank() }.shuffled()
+        val team = pool.take(teamSize.coerceIn(1, 3)).mapIndexed { idx, sp ->
             buildFighter(
-                uid = "ai_${idx}_${tpl.id}_${System.currentTimeMillis()}",
-                speciesId = tpl.id,
-                name = tpl.name,
-                scientificName = tpl.sci,
-                category = tpl.cat,
-                imageUrl = tpl.url,
-                rarity = tpl.rarity,
-                threatLevel = tpl.threat,
+                uid = "ai_${idx}_${sp.id}_${System.currentTimeMillis()}",
+                speciesId = sp.id,
+                name = sp.name,
+                scientificName = sp.scientificName,
+                category = sp.category,
+                imageUrl = sp.imageUrl,
+                rarity = sp.rarity,
+                threatLevel = sp.threatLevel,
                 powerScale = scale
             )
         }
@@ -356,46 +325,30 @@ object BattleEngine {
     }
 
     /**
-     * Tactical AI decision: should the AI spend one of its remaining Protect Shields?
+     * Picks the smartest move for the AI on its turn.
      */
-    fun shouldAiUseShield(
-        aiActive: BattleFighter,
-        incomingMove: BattleMove,
-        aiShieldsLeft: Int
-    ): Boolean {
-        if (aiShieldsLeft <= 0) return false
-        val mult = typeMultiplier(incomingMove.type, aiActive.type)
-        // Always shield super effective or when below 65% HP
-        if (mult >= 1.4f) return true
-        if (aiActive.hpFraction < 0.65f && mult >= 1.0f) return true
-        return Random.nextFloat() < 0.35f
-    }
+    fun chooseAiMove(aiActive: BattleFighter, playerActive: BattleFighter): BattleMove {
+        val usable = aiActive.moves.filter { it.hasPp }
+        if (usable.isEmpty()) return aiActive.moves.first()
 
-    /**
-     * Tactical AI decision: index of a better alive bench fighter if current matchup is bad.
-     */
-    fun pickBestSwitchIndex(
-        aiTeam: List<BattleFighter>,
-        currentIndex: Int,
-        playerActive: BattleFighter
-    ): Int? {
-        val current = aiTeam.getOrNull(currentIndex) ?: return null
-        val currentMult = typeMultiplier(current.type, playerActive.type)
-        if (currentMult >= 1.0f && !current.isFainted) return null
-
-        var bestIdx: Int? = null
-        var bestScore = -1f
-        aiTeam.forEachIndexed { idx, f ->
-            if (idx != currentIndex && !f.isFainted) {
-                val off = typeMultiplier(f.type, playerActive.type)
-                val def = typeMultiplier(playerActive.type, f.type)
-                val score = off / def.coerceAtLeast(0.5f)
-                if (score > bestScore && score > 1.15f) {
-                    bestScore = score
-                    bestIdx = idx
-                }
-            }
+        // Heal if HP is low (< 38%) and heal move still has PP
+        val healMove = usable.firstOrNull { it.kind == MoveKind.HEAL }
+        if (healMove != null && aiActive.hpFraction < 0.38f && Random.nextFloat() < 0.65f) {
+            return healMove
         }
-        return bestIdx
+
+        // Priority finish if player is very low HP
+        val priorityMove = usable.firstOrNull { it.kind == MoveKind.PRIORITY }
+        if (priorityMove != null && playerActive.hpFraction < 0.25f) {
+            return priorityMove
+        }
+
+        val attacks = usable.filter { it.kind != MoveKind.HEAL }
+        if (attacks.isEmpty()) return usable.first()
+
+        // Prefer signature or physical with some randomness
+        return attacks.maxByOrNull { move ->
+            move.power * typeMultiplier(move.type, playerActive.type) * (0.85f + Random.nextFloat() * 0.3f)
+        } ?: attacks.first()
     }
 }

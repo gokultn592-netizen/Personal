@@ -1,23 +1,23 @@
 package com.example.ui.screens
 
 import android.graphics.Bitmap
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.*
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -25,7 +25,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
@@ -34,6 +33,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -41,17 +41,12 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.example.battle.AiTrainerProfile
-import com.example.battle.BattleEngine
-import com.example.battle.BattleFighter
-import com.example.battle.BattleType
-import com.example.data.CapturedCreature
+import com.example.battle.*
 import com.example.ui.audio.SoundEffectsManager
-import com.example.ui.theme.*
+import com.example.ui.theme.VibrantAccentMint
 import com.example.ui.viewmodel.NatureDexViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 private enum class BattlePhase {
     LOBBY,
@@ -59,16 +54,26 @@ private enum class BattlePhase {
     FINISHED
 }
 
+private enum class RetroMenuMode {
+    MAIN,
+    FIGHT,
+    BAG,
+    SQUAD
+}
+
+private val RetroCream = Color(0xFFF7F4E4)
+private val RetroBorder = Color(0xFF28303D)
+private val RetroInk = Color(0xFF1F242D)
+
 @Composable
 fun BattleScreen(viewModel: NatureDexViewModel) {
     val capturedList by viewModel.capturedList.collectAsState()
     val context = LocalContext.current
 
-    // Build available pool from user's captured creatures, or loaners if empty
     val availableFighters = remember(capturedList) {
         if (capturedList.isNotEmpty()) {
             capturedList.map { BattleEngine.fromCapturedCreature(it) }
-                .sortedByDescending { it.cp }
+                .sortedByDescending { it.level }
         } else {
             BattleEngine.generateLoanerPlayerTeam()
         }
@@ -91,7 +96,7 @@ fun BattleScreen(viewModel: NatureDexViewModel) {
         BattleEngine.generateAiEncounter(teamSize = playerSquad.size.coerceIn(1, 3))
     }
 
-    // Cache pixel sprites for all active fighters
+    // Generate crisp retro pixel sprites in background for both squads
     val spriteCache = remember { mutableStateMapOf<String, Bitmap?>() }
     LaunchedEffect(playerSquad, initialAiTeam) {
         (playerSquad + initialAiTeam).forEach { fighter ->
@@ -106,7 +111,7 @@ fun BattleScreen(viewModel: NatureDexViewModel) {
 
     when (phase) {
         BattlePhase.LOBBY -> {
-            BattleLobbyView(
+            RetroBattleLobby(
                 usingLoanerTeam = capturedList.isEmpty(),
                 availableFighters = availableFighters,
                 selectedIds = selectedIds,
@@ -130,7 +135,7 @@ fun BattleScreen(viewModel: NatureDexViewModel) {
         }
 
         BattlePhase.FIGHTING, BattlePhase.FINISHED -> {
-            BattleArenaView(
+            RetroTurnBattleArena(
                 playerInitialTeam = playerSquad,
                 aiTrainer = aiTrainer,
                 aiInitialTeam = initialAiTeam,
@@ -168,7 +173,7 @@ fun BattleScreen(viewModel: NatureDexViewModel) {
 }
 
 @Composable
-private fun BattleLobbyView(
+private fun RetroBattleLobby(
     usingLoanerTeam: Boolean,
     availableFighters: List<BattleFighter>,
     selectedIds: List<String>,
@@ -184,7 +189,7 @@ private fun BattleLobbyView(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(Color(0xFF0E1726), Color(0xFF13241E), MaterialTheme.colorScheme.background)
+                    colors = listOf(Color(0xFF101D2C), Color(0xFF162C22), MaterialTheme.colorScheme.background)
                 )
             )
             .statusBarsPadding()
@@ -192,7 +197,6 @@ private fun BattleLobbyView(
     ) {
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Header
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -200,16 +204,16 @@ private fun BattleLobbyView(
         ) {
             Column {
                 Text(
-                    text = "WILDLIFE ARENA",
+                    text = "RETRO ARENA",
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Black,
-                    color = Color.White,
-                    letterSpacing = 0.8.sp
+                    fontFamily = FontFamily.Monospace,
+                    color = Color.White
                 )
                 Text(
-                    text = "Pokémon GO-style 3v3 real-time AI battle",
+                    text = "Classic turn-based 3v3 vs AI Trainer",
                     fontSize = 12.sp,
-                    color = Color.White.copy(alpha = 0.7f)
+                    color = Color.White.copy(alpha = 0.72f)
                 )
             }
             Surface(
@@ -218,9 +222,10 @@ private fun BattleLobbyView(
                 border = BorderStroke(1.dp, VibrantAccentMint.copy(alpha = 0.5f))
             ) {
                 Text(
-                    text = "OFFLINE AI",
+                    text = "TURN-BASED",
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
                     color = VibrantAccentMint,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                 )
@@ -229,11 +234,11 @@ private fun BattleLobbyView(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // AI Opponent Card
+        // Opponent Preview Card
         Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = Color(0xFF192436),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+            shape = RoundedCornerShape(18.dp),
+            color = Color(0xFF1A2639),
+            border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.14f)),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
@@ -247,39 +252,63 @@ private fun BattleLobbyView(
                             text = "CHALLENGER · ${aiTrainer.difficultyLabel.uppercase()}",
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace,
                             color = Color(0xFFF59E0B)
                         )
                         Text(
                             text = "${aiTrainer.name} (${aiTrainer.title})",
-                            fontSize = 16.sp,
+                            fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White
                         )
                     }
                     TextButton(onClick = onRerollOpponent) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = "New Opponent",
-                            tint = VibrantAccentMint,
-                            modifier = Modifier.size(16.dp)
-                        )
+                        Icon(Icons.Default.Refresh, contentDescription = null, tint = VibrantAccentMint, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("Reroll", color = VibrantAccentMint, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     aiTeam.forEach { fighter ->
-                        MiniFighterPill(
-                            fighter = fighter,
-                            sprite = spriteCache[fighter.imageUrl],
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color.Black.copy(alpha = 0.28f),
+                            border = BorderStroke(1.dp, fighter.type.badgeColor.copy(alpha = 0.45f)),
                             modifier = Modifier.weight(1f)
-                        )
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.padding(8.dp)
+                            ) {
+                                FighterSpriteBox(
+                                    fighter = fighter,
+                                    sprite = spriteCache[fighter.imageUrl],
+                                    modifier = Modifier.size(50.dp)
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = fighter.name,
+                                    color = Color.White,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "Lv.${fighter.level}",
+                                    color = fighter.type.badgeColor,
+                                    fontSize = 9.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -287,20 +316,20 @@ private fun BattleLobbyView(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Your Squad Header
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = if (usingLoanerTeam) "STARTER SQUAD (${selectedIds.size}/3)" else "PICK YOUR SQUAD (${selectedIds.size}/3)",
+                text = if (usingLoanerTeam) "STARTER SQUAD (${selectedIds.size}/3)" else "YOUR SQUAD (${selectedIds.size}/3)",
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
                 color = Color.White.copy(alpha = 0.85f)
             )
             Text(
-                text = "Tap to select up to 3",
+                text = "Tap to pick up to 3",
                 fontSize = 11.sp,
                 color = Color.White.copy(alpha = 0.55f)
             )
@@ -308,7 +337,6 @@ private fun BattleLobbyView(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Roster list
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
@@ -320,7 +348,7 @@ private fun BattleLobbyView(
                 val isSelected = selectedIds.contains(fighter.uid)
                 val slotNum = selectedIds.indexOf(fighter.uid) + 1
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(14.dp),
                     color = if (isSelected) Color(0xFF19352B) else MaterialTheme.colorScheme.surface,
                     border = BorderStroke(
                         width = if (isSelected) 2.dp else 1.dp,
@@ -338,9 +366,9 @@ private fun BattleLobbyView(
                             fighter = fighter,
                             sprite = spriteCache[fighter.imageUrl],
                             modifier = Modifier
-                                .size(54.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color.Black.copy(alpha = 0.25f))
+                                .size(52.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.Black.copy(alpha = 0.22f))
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -359,7 +387,7 @@ private fun BattleLobbyView(
                             }
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "CP ${fighter.cp} · HP ${fighter.maxHp} · ${fighter.fastMove.name} / ${fighter.chargedMove.name}",
+                                text = "Lv.${fighter.level} · HP ${fighter.maxHp} · SPD ${fighter.speed} · ${fighter.moves.size} Moves",
                                 fontSize = 11.sp,
                                 color = if (isSelected) Color.White.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -387,28 +415,22 @@ private fun BattleLobbyView(
             }
         }
 
-        // Start Battle CTA above bottom nav
         Button(
             onClick = onStartBattle,
             colors = ButtonDefaults.buttonColors(containerColor = VibrantAccentMint),
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(16.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp)
         ) {
-            Icon(
-                imageVector = Icons.Default.Bolt,
-                contentDescription = null,
-                tint = Color(0xFF062016),
-                modifier = Modifier.size(20.dp)
-            )
+            Icon(Icons.Default.Bolt, contentDescription = null, tint = Color(0xFF062016), modifier = Modifier.size(20.dp))
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = "START BATTLE",
                 color = Color(0xFF062016),
                 fontWeight = FontWeight.Black,
-                fontSize = 15.sp,
-                letterSpacing = 0.8.sp
+                fontFamily = FontFamily.Monospace,
+                fontSize = 15.sp
             )
         }
 
@@ -418,7 +440,7 @@ private fun BattleLobbyView(
 }
 
 @Composable
-private fun BattleArenaView(
+private fun RetroTurnBattleArena(
     playerInitialTeam: List<BattleFighter>,
     aiTrainer: AiTrainerProfile,
     aiInitialTeam: List<BattleFighter>,
@@ -430,32 +452,29 @@ private fun BattleArenaView(
     onRematch: () -> Unit,
     onBackToLobby: () -> Unit
 ) {
-    val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
 
     var playerTeam by remember(playerInitialTeam) { mutableStateOf(playerInitialTeam) }
     var aiTeam by remember(aiInitialTeam) { mutableStateOf(aiInitialTeam) }
+    var bagItems by remember(playerInitialTeam) { mutableStateOf(BattleEngine.defaultBagItems()) }
+
     var playerIdx by remember(playerInitialTeam) { mutableIntStateOf(0) }
     var aiIdx by remember(aiInitialTeam) { mutableIntStateOf(0) }
 
-    var playerShields by remember(playerInitialTeam) { mutableIntStateOf(2) }
-    var aiShields by remember(aiInitialTeam) { mutableIntStateOf(2) }
+    var menuMode by remember { mutableStateOf(RetroMenuMode.MAIN) }
+    var isTurnBusy by remember { mutableStateOf(false) }
+    var battleLog by remember(playerInitialTeam, aiInitialTeam) {
+        mutableStateOf("${aiTrainer.name} sent out ${aiInitialTeam.first().name}!")
+    }
 
-    var lastPlayerAttackMs by remember { mutableLongStateOf(0L) }
-    var aiIncomingWarning by remember { mutableStateOf<String?>(null) }
-    var playerShieldArmed by remember { mutableStateOf(false) }
-
-    var combatBanner by remember { mutableStateOf("TAP ARENA TO ATTACK!") }
-    var playerPopup by remember { mutableStateOf<String?>(null) }
-    var aiPopup by remember { mutableStateOf<String?>(null) }
     var playerHitShake by remember { mutableStateOf(false) }
     var aiHitShake by remember { mutableStateOf(false) }
 
     val playerActive = playerTeam.getOrNull(playerIdx)
     val aiActive = aiTeam.getOrNull(aiIdx)
 
-    // Shake animations
     val aiOffsetX by animateIntAsState(
         targetValue = if (aiHitShake) 18 else 0,
         animationSpec = spring(dampingRatio = 0.25f, stiffness = 900f),
@@ -467,522 +486,581 @@ private fun BattleArenaView(
         label = "playerShake"
     )
 
-    // Check win/loss whenever teams update
-    LaunchedEffect(playerTeam, aiTeam, isFinished) {
-        if (isFinished) return@LaunchedEffect
+    suspend fun executeSingleMove(
+        isPlayerAttacking: Boolean,
+        move: BattleMove
+    ): Boolean {
+        val atk = if (isPlayerAttacking) playerTeam[playerIdx] else aiTeam[aiIdx]
+        val def = if (isPlayerAttacking) aiTeam[aiIdx] else playerTeam[playerIdx]
+        if (atk.isFainted || def.isFainted) return false
+
+        // Deduct PP
+        val updatedMoves = atk.moves.map {
+            if (it.name == move.name && it.currentPp > 0) it.copy(currentPp = it.currentPp - 1) else it
+        }
+        if (isPlayerAttacking) {
+            playerTeam = playerTeam.toMutableList().also { it[playerIdx] = atk.copy(moves = updatedMoves) }
+        } else {
+            aiTeam = aiTeam.toMutableList().also { it[aiIdx] = atk.copy(moves = updatedMoves) }
+        }
+
+        battleLog = "${atk.name} used ${move.name.uppercase()}!"
+        delay(650)
+
+        if (move.kind == MoveKind.HEAL) {
+            val healAmt = (atk.maxHp * 0.32f).toInt().coerceAtLeast(22)
+            if (isPlayerAttacking) {
+                playerTeam = playerTeam.toMutableList().also {
+                    it[playerIdx] = it[playerIdx].copy(currentHp = (it[playerIdx].currentHp + healAmt).coerceAtMost(atk.maxHp))
+                }
+            } else {
+                aiTeam = aiTeam.toMutableList().also {
+                    it[aiIdx] = it[aiIdx].copy(currentHp = (it[aiIdx].currentHp + healAmt).coerceAtMost(atk.maxHp))
+                }
+            }
+            SoundEffectsManager.playSound(context, SoundEffectsManager.SoundType.WOBBLE)
+            battleLog = "${atk.name} restored $healAmt HP!"
+            delay(750)
+            return false
+        }
+
+        val res = BattleEngine.calculateTurnDamage(atk, def, move)
+        if (res.missed) {
+            battleLog = "${atk.name}'s attack missed!"
+            delay(700)
+            return false
+        }
+
+        SoundEffectsManager.playSound(
+            context,
+            if (move.kind == MoveKind.SIGNATURE) SoundEffectsManager.SoundType.THROW else SoundEffectsManager.SoundType.HIT
+        )
+        if (isPlayerAttacking) {
+            aiHitShake = true
+            aiTeam = aiTeam.toMutableList().also {
+                it[aiIdx] = def.copy(currentHp = (def.currentHp - res.damage).coerceAtLeast(0))
+            }
+            delay(180)
+            aiHitShake = false
+        } else {
+            playerHitShake = true
+            playerTeam = playerTeam.toMutableList().also {
+                it[playerIdx] = def.copy(currentHp = (def.currentHp - res.damage).coerceAtLeast(0))
+            }
+            delay(180)
+            playerHitShake = false
+        }
+
+        val eff = BattleEngine.effectivenessText(res.multiplier)
+        if (res.isCritical || eff != null) {
+            battleLog = buildString {
+                if (res.isCritical) append("A critical hit! ")
+                if (eff != null) append(eff)
+            }.trim()
+            delay(750)
+        } else {
+            delay(450)
+        }
+
+        // Check if defender fainted
+        val latestDef = if (isPlayerAttacking) aiTeam[aiIdx] else playerTeam[playerIdx]
+        if (latestDef.isFainted) {
+            battleLog = "${latestDef.name} fainted!"
+            delay(850)
+            return true
+        }
+        return false
+    }
+
+    suspend fun handlePostTurnFaints(): Boolean {
         val aiAlive = aiTeam.indexOfFirst { !it.isFainted }
         if (aiAlive == -1) {
             onBattleFinished(true)
-            return@LaunchedEffect
-        } else if (aiTeam.getOrNull(aiIdx)?.isFainted == true) {
+            return true
+        }
+        if (aiTeam[aiIdx].isFainted) {
             aiIdx = aiAlive
-            combatBanner = "${aiTrainer.name} sent out ${aiTeam[aiAlive].name}!"
+            battleLog = "${aiTrainer.name} sent out ${aiTeam[aiAlive].name}!"
+            delay(800)
         }
 
         val pAlive = playerTeam.indexOfFirst { !it.isFainted }
         if (pAlive == -1) {
             onBattleFinished(false)
-            return@LaunchedEffect
-        } else if (playerTeam.getOrNull(playerIdx)?.isFainted == true) {
+            return true
+        }
+        if (playerTeam[playerIdx].isFainted) {
             playerIdx = pAlive
-            combatBanner = "Go, ${playerTeam[pAlive].name}!"
+            battleLog = "Go! ${playerTeam[pAlive].name}!"
+            delay(800)
         }
+        return false
     }
 
-    // AI Opponent real-time combat loop
-    LaunchedEffect(isFinished, playerInitialTeam, aiInitialTeam) {
-        delay(900)
-        while (!isFinished) {
-            delay(1050)
-            if (isFinished) break
-            val pCur = playerTeam.getOrNull(playerIdx) ?: break
-            val aCur = aiTeam.getOrNull(aiIdx) ?: break
-            if (pCur.isFainted || aCur.isFainted) continue
-
-            // Optional tactical switch if bad matchup
-            val switchTarget = BattleEngine.pickBestSwitchIndex(aiTeam, aiIdx, pCur)
-            if (switchTarget != null && aCur.energy < 60 && kotlin.random.Random.nextFloat() < 0.35f) {
-                aiIdx = switchTarget
-                combatBanner = "${aiTrainer.name} switched to ${aiTeam[switchTarget].name}!"
-                continue
-            }
-
-            if (aCur.energy >= 100) {
-                // Incoming Charged Attack warning window (2.0s)
-                playerShieldArmed = false
-                aiIncomingWarning = aCur.chargedMove.name
-                combatBanner = "⚠️ ${aCur.name} is charging ${aCur.chargedMove.name}!"
-                delay(1850)
-                if (isFinished) break
-
-                val latestP = playerTeam.getOrNull(playerIdx) ?: break
-                val latestA = aiTeam.getOrNull(aiIdx) ?: break
-                if (!latestP.isFainted && !latestA.isFainted) {
-                    val shielded = playerShieldArmed && playerShields > 0
-                    if (shielded) playerShields--
-                    val (dmg, mult) = BattleEngine.calculateDamage(latestA, latestP, latestA.chargedMove, shielded)
-                    playerTeam = playerTeam.toMutableList().also { list ->
-                        list[playerIdx] = latestP.copy(currentHp = (latestP.currentHp - dmg).coerceAtLeast(0))
-                    }
-                    aiTeam = aiTeam.toMutableList().also { list ->
-                        list[aiIdx] = latestA.copy(energy = 0)
-                    }
-                    playerPopup = if (shielded) "BLOCKED!" else "-$dmg"
-                    combatBanner = if (shielded) {
-                        "Shield blocked ${latestA.chargedMove.name}!"
-                    } else {
-                        BattleEngine.effectivenessLabel(mult) ?: "${latestA.name} used ${latestA.chargedMove.name}!"
-                    }
-                    SoundEffectsManager.playSound(
-                        context,
-                        if (shielded) SoundEffectsManager.SoundType.WOBBLE else SoundEffectsManager.SoundType.HIT
-                    )
-                    playerHitShake = true
-                    scope.launch {
-                        delay(180)
-                        playerHitShake = false
-                    }
-                }
-                aiIncomingWarning = null
-                playerShieldArmed = false
-            } else {
-                // Fast Attack
-                val (dmg, mult) = BattleEngine.calculateDamage(aCur, pCur, aCur.fastMove, false)
-                playerTeam = playerTeam.toMutableList().also { list ->
-                    list[playerIdx] = pCur.copy(currentHp = (pCur.currentHp - dmg).coerceAtLeast(0))
-                }
-                aiTeam = aiTeam.toMutableList().also { list ->
-                    list[aiIdx] = aCur.copy(energy = (aCur.energy + aCur.fastMove.energyDelta).coerceAtMost(100))
-                }
-                playerPopup = "-$dmg"
-                if (mult >= 1.4f) combatBanner = "${aCur.name}'s ${aCur.fastMove.name} is Super Effective!"
-                playerHitShake = true
-                scope.launch {
-                    delay(140)
-                    playerHitShake = false
-                }
-            }
-        }
-    }
-
-    fun performPlayerFastAttack() {
-        if (isFinished) return
-        val now = System.currentTimeMillis()
-        if (now - lastPlayerAttackMs < 420L) return
-        val pCur = playerTeam.getOrNull(playerIdx) ?: return
-        val aCur = aiTeam.getOrNull(aiIdx) ?: return
-        if (pCur.isFainted || aCur.isFainted) return
-
-        lastPlayerAttackMs = now
+    fun runPlayerMoveTurn(move: BattleMove) {
+        if (isTurnBusy || isFinished) return
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        SoundEffectsManager.playSound(context, SoundEffectsManager.SoundType.HIT)
+        menuMode = RetroMenuMode.MAIN
+        isTurnBusy = true
 
-        val (dmg, mult) = BattleEngine.calculateDamage(pCur, aCur, pCur.fastMove, false)
-        aiTeam = aiTeam.toMutableList().also { list ->
-            list[aiIdx] = aCur.copy(currentHp = (aCur.currentHp - dmg).coerceAtLeast(0))
-        }
-        playerTeam = playerTeam.toMutableList().also { list ->
-            list[playerIdx] = pCur.copy(energy = (pCur.energy + pCur.fastMove.energyDelta).coerceAtMost(100))
-        }
-        aiPopup = "-$dmg"
-        BattleEngine.effectivenessLabel(mult)?.let { combatBanner = it }
-        aiHitShake = true
         scope.launch {
-            delay(140)
-            aiHitShake = false
+            val pCur = playerTeam[playerIdx]
+            val aCur = aiTeam[aiIdx]
+            val aiMove = BattleEngine.chooseAiMove(aCur, pCur)
+
+            val pPriority = if (move.kind == MoveKind.PRIORITY) 1 else 0
+            val aPriority = if (aiMove.kind == MoveKind.PRIORITY) 1 else 0
+            val playerFirst = when {
+                pPriority != aPriority -> pPriority > aPriority
+                else -> pCur.speed >= aCur.speed
+            }
+
+            if (playerFirst) {
+                val fainted = executeSingleMove(isPlayerAttacking = true, move = move)
+                if (!handlePostTurnFaints() && !fainted) {
+                    executeSingleMove(isPlayerAttacking = false, move = aiMove)
+                    handlePostTurnFaints()
+                }
+            } else {
+                val fainted = executeSingleMove(isPlayerAttacking = false, move = aiMove)
+                if (!handlePostTurnFaints() && !fainted) {
+                    executeSingleMove(isPlayerAttacking = true, move = move)
+                    handlePostTurnFaints()
+                }
+            }
+
+            if (!isFinished) {
+                battleLog = "What will ${playerTeam[playerIdx].name} do?"
+            }
+            isTurnBusy = false
         }
     }
 
-    fun performPlayerChargedAttack() {
-        if (isFinished) return
-        val pCur = playerTeam.getOrNull(playerIdx) ?: return
-        val aCur = aiTeam.getOrNull(aiIdx) ?: return
-        if (pCur.energy < 100 || pCur.isFainted || aCur.isFainted) return
+    fun runPlayerItemTurn(item: BattleBagItem) {
+        if (isTurnBusy || isFinished || item.remaining <= 0) return
+        menuMode = RetroMenuMode.MAIN
+        isTurnBusy = true
 
-        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        val aiBlocked = BattleEngine.shouldAiUseShield(aCur, pCur.chargedMove, aiShields)
-        if (aiBlocked) aiShields--
-
-        val (dmg, mult) = BattleEngine.calculateDamage(pCur, aCur, pCur.chargedMove, aiBlocked)
-        aiTeam = aiTeam.toMutableList().also { list ->
-            list[aiIdx] = aCur.copy(currentHp = (aCur.currentHp - dmg).coerceAtLeast(0))
-        }
-        playerTeam = playerTeam.toMutableList().also { list ->
-            list[playerIdx] = pCur.copy(energy = 0)
-        }
-
-        aiPopup = if (aiBlocked) "SHIELDED!" else "-$dmg!"
-        combatBanner = if (aiBlocked) {
-            "${aiTrainer.name} used a Protect Shield!"
-        } else {
-            val eff = BattleEngine.effectivenessLabel(mult)
-            if (eff != null) "${pCur.chargedMove.name} · $eff" else "${pCur.name} unleashed ${pCur.chargedMove.name}!"
-        }
-        SoundEffectsManager.playSound(
-            context,
-            if (aiBlocked) SoundEffectsManager.SoundType.WOBBLE else SoundEffectsManager.SoundType.THROW
-        )
-        aiHitShake = true
         scope.launch {
-            delay(220)
-            aiHitShake = false
+            bagItems = bagItems.map { if (it.id == item.id) it.copy(remaining = it.remaining - 1) else it }
+            val pCur = playerTeam[playerIdx]
+            if (item.healAmount > 0) {
+                playerTeam = playerTeam.toMutableList().also {
+                    it[playerIdx] = pCur.copy(currentHp = (pCur.currentHp + item.healAmount).coerceAtMost(pCur.maxHp))
+                }
+                battleLog = "Used ${item.name}! ${pCur.name} recovered HP!"
+            } else if (item.attackBoost > 0f) {
+                playerTeam = playerTeam.toMutableList().also {
+                    it[playerIdx] = pCur.copy(attackBoost = pCur.attackBoost + item.attackBoost)
+                }
+                battleLog = "Used ${item.name}! ${pCur.name}'s Attack rose!"
+            }
+            SoundEffectsManager.playSound(context, SoundEffectsManager.SoundType.WOBBLE)
+            delay(800)
+
+            val aiMove = BattleEngine.chooseAiMove(aiTeam[aiIdx], playerTeam[playerIdx])
+            executeSingleMove(isPlayerAttacking = false, move = aiMove)
+            handlePostTurnFaints()
+            if (!isFinished) {
+                battleLog = "What will ${playerTeam[playerIdx].name} do?"
+            }
+            isTurnBusy = false
+        }
+    }
+
+    fun runPlayerSwitchTurn(targetIndex: Int) {
+        if (isTurnBusy || isFinished || targetIndex == playerIdx || playerTeam[targetIndex].isFainted) return
+        menuMode = RetroMenuMode.MAIN
+        isTurnBusy = true
+
+        scope.launch {
+            playerIdx = targetIndex
+            battleLog = "Go! ${playerTeam[targetIndex].name}!"
+            delay(800)
+
+            val aiMove = BattleEngine.chooseAiMove(aiTeam[aiIdx], playerTeam[playerIdx])
+            executeSingleMove(isPlayerAttacking = false, move = aiMove)
+            handlePostTurnFaints()
+            if (!isFinished) {
+                battleLog = "What will ${playerTeam[playerIdx].name} do?"
+            }
+            isTurnBusy = false
         }
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(Color(0xFF0A1628), Color(0xFF102A24), Color(0xFF0C141E))
-                )
-            )
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) {
-                performPlayerFastAttack()
-            }
+            .background(Color(0xFF1A222D))
             .statusBarsPadding()
-            .padding(horizontal = 14.dp)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Top Opponent HUD
-            if (aiActive != null) {
-                FighterHudBar(
-                    fighter = aiActive,
-                    trainerLabel = aiTrainer.name,
-                    shieldsLeft = aiShields,
-                    team = aiTeam,
-                    isOpponent = true
-                )
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Combat Status Banner
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = Color.Black.copy(alpha = 0.45f),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = combatBanner,
-                    color = Color.White,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                )
-            }
-
-            // Battle Stage (Sprites facing off)
+            // --- TOP ~56%: CLASSIC GBA-STYLE BATTLEFIELD ---
             Box(
                 modifier = Modifier
-                    .weight(1f)
+                    .weight(0.56f)
                     .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color(0xFFCDEBD8), Color(0xFFE9F5DC), Color(0xFFD5E8BA))
+                        )
+                    )
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
-                // Opponent Sprite (Top-Right)
+                // Top-Left: Enemy Status Card (No exact enemy HP numbers, authentic Gen 1-3!)
                 if (aiActive != null) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                    RetroStatusBox(
+                        fighter = aiActive,
+                        team = aiTeam,
+                        showExactHp = false,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .widthIn(max = 215.dp)
+                    )
+                }
+
+                // Top-Right: Enemy Sprite on Grass Pad
+                if (aiActive != null) {
+                    Box(
+                        contentAlignment = Alignment.BottomCenter,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(top = 18.dp, end = 12.dp)
+                            .padding(top = 26.dp, end = 8.dp)
                             .offset { IntOffset(aiOffsetX, 0) }
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Box(
-                                modifier = Modifier
-                                    .size(138.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        Brush.radialGradient(
-                                            listOf(aiActive.type.badgeColor.copy(alpha = 0.28f), Color.Transparent)
-                                        )
-                                    )
-                            )
-                            FighterSpriteBox(
-                                fighter = aiActive,
-                                sprite = spriteCache[aiActive.imageUrl],
-                                modifier = Modifier.size(132.dp)
-                            )
-                            aiPopup?.let { pop ->
-                                Surface(
-                                    shape = CircleShape,
-                                    color = if (pop == "SHIELDED!") Color(0xFF38BDF8) else Color(0xFFEF4444),
-                                    modifier = Modifier.align(Alignment.TopCenter)
-                                ) {
-                                    Text(
-                                        text = pop,
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Black,
-                                        fontSize = 13.sp,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-                                    )
-                                }
-                            }
-                        }
+                        GrassPad(modifier = Modifier.size(width = 136.dp, height = 42.dp))
+                        FighterSpriteBox(
+                            fighter = aiActive,
+                            sprite = spriteCache[aiActive.imageUrl],
+                            modifier = Modifier
+                                .padding(bottom = 14.dp)
+                                .size(124.dp)
+                        )
                     }
                 }
 
-                // Player Sprite (Bottom-Left)
+                // Bottom-Left: Player Sprite on Grass Pad
                 if (playerActive != null) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                    Box(
+                        contentAlignment = Alignment.BottomCenter,
                         modifier = Modifier
                             .align(Alignment.BottomStart)
-                            .padding(bottom = 10.dp, start = 10.dp)
+                            .padding(start = 6.dp, bottom = 4.dp)
                             .offset { IntOffset(playerOffsetX, 0) }
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Box(
-                                modifier = Modifier
-                                    .size(152.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        Brush.radialGradient(
-                                            listOf(playerActive.type.badgeColor.copy(alpha = 0.30f), Color.Transparent)
-                                        )
-                                    )
-                            )
-                            FighterSpriteBox(
-                                fighter = playerActive,
-                                sprite = spriteCache[playerActive.imageUrl],
-                                modifier = Modifier.size(146.dp)
-                            )
-                            playerPopup?.let { pop ->
-                                Surface(
-                                    shape = CircleShape,
-                                    color = if (pop == "BLOCKED!") Color(0xFF38BDF8) else Color(0xFFF97316),
-                                    modifier = Modifier.align(Alignment.TopCenter)
-                                ) {
-                                    Text(
-                                        text = pop,
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Black,
-                                        fontSize = 13.sp,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Incoming Charged Attack Shield Prompt
-                this@Column.AnimatedVisibility(
-                    visible = aiIncomingWarning != null && !isFinished,
-                    enter = fadeIn(),
-                    exit = fadeOut(),
-                    modifier = Modifier.align(Alignment.Center)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = Color(0xFF1E293B).copy(alpha = 0.96f),
-                        border = BorderStroke(2.dp, Color(0xFF38BDF8)),
-                        shadowElevation = 12.dp
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)
-                        ) {
-                            Text(
-                                text = "INCOMING CHARGED ATTACK!",
-                                color = Color(0xFFF59E0B),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Black
-                            )
-                            Text(
-                                text = aiIncomingWarning ?: "",
-                                color = Color.White,
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            if (playerShields > 0) {
-                                Button(
-                                    onClick = {
-                                        playerShieldArmed = true
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    },
-                                    enabled = !playerShieldArmed,
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = if (playerShieldArmed) VibrantAccentMint else Color(0xFF38BDF8)
-                                    ),
-                                    shape = CircleShape
-                                ) {
-                                    Icon(Icons.Default.Shield, contentDescription = null, tint = Color(0xFF061622))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = if (playerShieldArmed) "SHIELD ARMED!" else "PROTECT SHIELD ($playerShields)",
-                                        color = Color(0xFF061622),
-                                        fontWeight = FontWeight.Black,
-                                        fontSize = 13.sp
-                                    )
-                                }
-                            } else {
-                                Text("No shields left!", color = Color(0xFFEF4444), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Player HUD
-            if (playerActive != null) {
-                FighterHudBar(
-                    fighter = playerActive,
-                    trainerLabel = "YOU",
-                    shieldsLeft = playerShields,
-                    team = playerTeam,
-                    isOpponent = false
-                )
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Combat Action Controls (Fast Attack + Charged Move + Switch)
-            if (playerActive != null) {
-                val chargedReady = playerActive.energy >= 100
-                val energyFrac = (playerActive.energy / 100f).coerceIn(0f, 1f)
-                val pulseScale by rememberInfiniteTransition(label = "chargedPulse").animateFloat(
-                    initialValue = 1f,
-                    targetValue = if (chargedReady) 1.05f else 1f,
-                    animationSpec = infiniteRepeatable(tween(450), RepeatMode.Reverse),
-                    label = "pulse"
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Fast Attack Button
-                    Button(
-                        onClick = { performPlayerFastAttack() },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E293B)),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(54.dp)
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = playerActive.fastMove.name.uppercase(),
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                                maxLines = 1
-                            )
-                            Text(
-                                text = "FAST · TAP",
-                                color = Color.White.copy(alpha = 0.6f),
-                                fontSize = 9.sp
-                            )
-                        }
-                    }
-
-                    // Charged Attack Button
-                    Button(
-                        onClick = { performPlayerChargedAttack() },
-                        enabled = chargedReady,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (chargedReady) playerActive.type.badgeColor else Color(0xFF162030),
-                            disabledContainerColor = Color(0xFF162030)
-                        ),
-                        border = BorderStroke(
-                            width = if (chargedReady) 2.dp else 1.dp,
-                            color = if (chargedReady) Color.White else playerActive.type.badgeColor.copy(alpha = 0.45f)
-                        ),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .weight(1.2f)
-                            .height(54.dp)
-                            .scale(pulseScale)
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = playerActive.chargedMove.name.uppercase(),
-                                color = if (chargedReady) Color.White else Color.White.copy(alpha = 0.65f),
-                                fontWeight = FontWeight.Black,
-                                fontSize = 12.sp,
-                                maxLines = 1
-                            )
-                            Text(
-                                text = if (chargedReady) "READY! FIRE!" else "ENERGY ${(energyFrac * 100).roundToInt()}%",
-                                color = if (chargedReady) Color.White else playerActive.type.badgeColor,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 10.sp
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                // Quick Switch Bench
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    items(playerTeam.indices.toList()) { idx ->
-                        val f = playerTeam[idx]
-                        val isActive = idx == playerIdx
-                        Surface(
-                            shape = CircleShape,
-                            color = when {
-                                f.isFainted -> Color(0xFF1F161A)
-                                isActive -> VibrantAccentMint.copy(alpha = 0.22f)
-                                else -> Color(0xFF182433)
-                            },
-                            border = BorderStroke(
-                                1.dp,
-                                when {
-                                    f.isFainted -> Color(0xFFEF4444).copy(alpha = 0.35f)
-                                    isActive -> VibrantAccentMint
-                                    else -> Color.White.copy(alpha = 0.16f)
-                                }
-                            ),
+                        GrassPad(modifier = Modifier.size(width = 148.dp, height = 44.dp))
+                        FighterSpriteBox(
+                            fighter = playerActive,
+                            sprite = spriteCache[playerActive.imageUrl],
                             modifier = Modifier
-                                .alpha(if (f.isFainted) 0.45f else 1f)
-                                .clickable(enabled = !f.isFainted && !isActive && !isFinished) {
-                                    playerIdx = idx
-                                    combatBanner = "Switched to ${f.name}!"
+                                .padding(bottom = 14.dp)
+                                .size(134.dp)
+                        )
+                    }
+                }
+
+                // Bottom-Right: Player Status Card (Exact HP + EXP bar!)
+                if (playerActive != null) {
+                    RetroStatusBox(
+                        fighter = playerActive,
+                        team = playerTeam,
+                        showExactHp = true,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .widthIn(max = 220.dp)
+                    )
+                }
+            }
+
+            // --- BOTTOM ~44%: CLASSIC FRAMED DIALOG & 2x2 COMMAND MENU ---
+            Column(
+                modifier = Modifier
+                    .weight(0.44f)
+                    .fillMaxWidth()
+                    .background(Color(0xFF202A38))
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+            ) {
+                // Framed Dialog Box
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = RetroCream,
+                    border = BorderStroke(3.dp, RetroBorder),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.CenterStart,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = battleLog,
+                            color = RetroInk,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Command Window
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = RetroCream,
+                    border = BorderStroke(3.dp, RetroBorder),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    when {
+                        isTurnBusy -> {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.5.dp,
+                                        color = RetroBorder
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = "BATTLE IN PROGRESS...",
+                                        color = RetroInk,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp
+                                    )
                                 }
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            }
+                        }
+
+                        menuMode == RetroMenuMode.MAIN -> {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(10.dp)
                             ) {
-                                Text(
-                                    text = f.name,
-                                    color = Color.White,
-                                    fontSize = 11.sp,
-                                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                                    maxLines = 1
-                                )
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text(
-                                    text = if (f.isFainted) "KO" else "${f.currentHp}hp",
-                                    color = if (f.isFainted) Color(0xFFEF4444) else VibrantAccentMint,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    RetroActionTile(
+                                        label = "FIGHT",
+                                        accent = Color(0xFFDC2626),
+                                        onClick = { menuMode = RetroMenuMode.FIGHT },
+                                        modifier = Modifier.weight(1f).fillMaxHeight()
+                                    )
+                                    RetroActionTile(
+                                        label = "BAG",
+                                        accent = Color(0xFFD97706),
+                                        onClick = { menuMode = RetroMenuMode.BAG },
+                                        modifier = Modifier.weight(1f).fillMaxHeight()
+                                    )
+                                }
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    RetroActionTile(
+                                        label = "SQUAD",
+                                        accent = Color(0xFF16A34A),
+                                        onClick = { menuMode = RetroMenuMode.SQUAD },
+                                        modifier = Modifier.weight(1f).fillMaxHeight()
+                                    )
+                                    RetroActionTile(
+                                        label = "RUN",
+                                        accent = Color(0xFF2563EB),
+                                        onClick = { onBattleFinished(false) },
+                                        modifier = Modifier.weight(1f).fillMaxHeight()
+                                    )
+                                }
+                            }
+                        }
+
+                        menuMode == RetroMenuMode.FIGHT && playerActive != null -> {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(8.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    IconButton(
+                                        onClick = { menuMode = RetroMenuMode.MAIN },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = RetroInk)
+                                    }
+                                    Text(
+                                        text = "SELECT MOVE",
+                                        color = RetroInk,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(4.dp))
+                                val moves = playerActive.moves
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    for (rowIdx in 0..1) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            for (colIdx in 0..1) {
+                                                val move = moves.getOrNull(rowIdx * 2 + colIdx)
+                                                if (move != null) {
+                                                    RetroMoveButton(
+                                                        move = move,
+                                                        onClick = { runPlayerMoveTurn(move) },
+                                                        modifier = Modifier.weight(1f).fillMaxHeight()
+                                                    )
+                                                } else {
+                                                    Spacer(modifier = Modifier.weight(1f))
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        menuMode == RetroMenuMode.BAG -> {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(8.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = { menuMode = RetroMenuMode.MAIN },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = RetroInk)
+                                    }
+                                    Text(
+                                        text = "FIELD BAG",
+                                        color = RetroInk,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                                LazyColumn(
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    items(bagItems, key = { it.id }) { item ->
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = Color.White,
+                                            border = BorderStroke(1.5.dp, RetroBorder),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .alpha(if (item.remaining > 0) 1f else 0.45f)
+                                                .clickable(enabled = item.remaining > 0) { runPlayerItemTurn(item) }
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                            ) {
+                                                Column {
+                                                    Text(item.name, color = RetroInk, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                                    Text(item.description, color = Color(0xFF526072), fontSize = 10.sp)
+                                                }
+                                                Text(
+                                                    text = "x${item.remaining}",
+                                                    color = RetroInk,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontWeight = FontWeight.Black,
+                                                    fontSize = 12.sp
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        menuMode == RetroMenuMode.SQUAD -> {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(8.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = { menuMode = RetroMenuMode.MAIN },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = RetroInk)
+                                    }
+                                    Text(
+                                        text = "SWITCH CREATURE",
+                                        color = RetroInk,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                                LazyColumn(
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    items(playerTeam.indices.toList()) { idx ->
+                                        val member = playerTeam[idx]
+                                        val isActive = idx == playerIdx
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = if (isActive) Color(0xFFDCFCE7) else Color.White,
+                                            border = BorderStroke(1.5.dp, RetroBorder),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .alpha(if (member.isFainted) 0.45f else 1f)
+                                                .clickable(enabled = !member.isFainted && !isActive) {
+                                                    runPlayerSwitchTurn(idx)
+                                                }
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                            ) {
+                                                Text(
+                                                    text = "${member.name} (Lv.${member.level})",
+                                                    color = RetroInk,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 12.sp
+                                                )
+                                                Text(
+                                                    text = if (member.isFainted) "FNT" else "${member.currentHp}/${member.maxHp} HP",
+                                                    color = if (member.isFainted) Color(0xFFDC2626) else Color(0xFF15803D),
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 11.sp
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            Spacer(modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars))
-            Spacer(modifier = Modifier.height(82.dp))
+                Spacer(modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars))
+                Spacer(modifier = Modifier.height(78.dp))
+            }
         }
 
         // Victory / Defeat Overlay
@@ -994,77 +1072,76 @@ private fun BattleArenaView(
                 contentAlignment = Alignment.Center
             ) {
                 Surface(
-                    shape = RoundedCornerShape(26.dp),
-                    color = Color(0xFF131E2E),
-                    border = BorderStroke(
-                        2.dp,
-                        if (battleResultWon) VibrantAccentMint else Color(0xFFEF4444)
-                    ),
+                    shape = RoundedCornerShape(22.dp),
+                    color = RetroCream,
+                    border = BorderStroke(3.dp, RetroBorder),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 24.dp)
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(24.dp)
+                        modifier = Modifier.padding(22.dp)
                     ) {
                         Icon(
                             imageVector = if (battleResultWon) Icons.Default.EmojiEvents else Icons.Default.Shield,
                             contentDescription = null,
-                            tint = if (battleResultWon) Color(0xFFFACC15) else Color(0xFFEF4444),
-                            modifier = Modifier.size(52.dp)
+                            tint = if (battleResultWon) Color(0xFFD97706) else Color(0xFFDC2626),
+                            modifier = Modifier.size(48.dp)
                         )
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = if (battleResultWon) "VICTORY!" else "DEFEAT",
-                            color = Color.White,
-                            fontSize = 26.sp,
+                            color = RetroInk,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 24.sp,
                             fontWeight = FontWeight.Black
                         )
                         Text(
                             text = if (battleResultWon) {
                                 "You defeated ${aiTrainer.name}!"
                             } else {
-                                "${aiTrainer.name} won this round."
+                                "${aiTrainer.name} won this match."
                             },
-                            color = Color.White.copy(alpha = 0.78f),
+                            color = Color(0xFF475569),
                             fontSize = 13.sp,
                             textAlign = TextAlign.Center
                         )
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
                         Surface(
                             shape = CircleShape,
-                            color = VibrantAccentMint.copy(alpha = 0.16f),
-                            border = BorderStroke(1.dp, VibrantAccentMint.copy(alpha = 0.5f))
+                            color = Color(0xFFDCFCE7),
+                            border = BorderStroke(1.5.dp, Color(0xFF16A34A))
                         ) {
                             Text(
                                 text = "+$xpAwarded XP EARNED",
-                                color = VibrantAccentMint,
+                                color = Color(0xFF15803D),
+                                fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Black,
-                                fontSize = 13.sp,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
                             )
                         }
-                        Spacer(modifier = Modifier.height(18.dp))
+                        Spacer(modifier = Modifier.height(16.dp))
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             OutlinedButton(
                                 onClick = onBackToLobby,
-                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f)),
-                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(2.dp, RetroBorder),
+                                shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("Squad", color = Color.White, fontWeight = FontWeight.Bold)
+                                Text("Squad", color = RetroInk, fontWeight = FontWeight.Bold)
                             }
                             Button(
                                 onClick = onRematch,
                                 colors = ButtonDefaults.buttonColors(containerColor = VibrantAccentMint),
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("Battle Again", color = Color(0xFF062016), fontWeight = FontWeight.Black)
+                                Text("Rematch", color = Color(0xFF062016), fontWeight = FontWeight.Black)
                             }
                         }
                     }
@@ -1075,115 +1152,131 @@ private fun BattleArenaView(
 }
 
 @Composable
-private fun FighterHudBar(
+private fun RetroStatusBox(
     fighter: BattleFighter,
-    trainerLabel: String,
-    shieldsLeft: Int,
     team: List<BattleFighter>,
-    isOpponent: Boolean
+    showExactHp: Boolean,
+    modifier: Modifier = Modifier
 ) {
+    val animatedHp by animateFloatAsState(
+        targetValue = fighter.hpFraction,
+        animationSpec = tween(350),
+        label = "hpBar"
+    )
     val hpColor = when {
-        fighter.hpFraction > 0.5f -> Color(0xFF22C55E)
-        fighter.hpFraction > 0.25f -> Color(0xFFF59E0B)
+        animatedHp > 0.5f -> Color(0xFF22C55E)
+        animatedHp > 0.22f -> Color(0xFFEAB308)
         else -> Color(0xFFEF4444)
     }
 
     Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = Color(0xFF142032).copy(alpha = 0.9f),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
-        modifier = Modifier.fillMaxWidth()
+        shape = RoundedCornerShape(10.dp),
+        color = RetroCream,
+        border = BorderStroke(2.5.dp, RetroBorder),
+        shadowElevation = 4.dp,
+        modifier = modifier
     ) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(
-                        text = fighter.name,
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    TypePill(fighter.type)
-                }
                 Text(
-                    text = "CP ${fighter.cp}",
-                    color = Color(0xFFFACC15),
+                    text = fighter.name.uppercase(),
+                    color = RetroInk,
+                    fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Black,
-                    fontSize = 12.sp
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Lv${fighter.level}",
+                    color = RetroInk,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp
                 )
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
-            // HP Bar
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(8.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.14f))
-            ) {
+            // HP Bar with "HP" tag
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "HP",
+                    color = Color(0xFFD97706),
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 9.sp
+                )
+                Spacer(modifier = Modifier.width(5.dp))
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(fighter.hpFraction)
-                        .fillMaxHeight()
+                        .weight(1f)
+                        .height(8.dp)
                         .clip(CircleShape)
-                        .background(hpColor)
-                )
+                        .background(Color(0xFFCBD5E1))
+                        .border(1.dp, RetroBorder, CircleShape)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(animatedHp)
+                            .fillMaxHeight()
+                            .background(hpColor)
+                    )
+                }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(3.dp))
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Text(
-                    text = "$trainerLabel · ${fighter.currentHp}/${fighter.maxHp} HP",
-                    color = Color.White.copy(alpha = 0.72f),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Medium
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                if (showExactHp) {
+                    Text(
+                        text = "${fighter.currentHp}/${fighter.maxHp}",
+                        color = RetroInk,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.sp
+                    )
+                } else {
+                    TypePill(fighter.type)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    team.forEach { member ->
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(if (member.isFainted) Color(0xFF94A3B8) else Color(0xFFDC2626))
+                                .border(1.dp, RetroBorder, CircleShape)
+                        )
+                    }
+                }
+            }
+
+            if (showExactHp) {
+                Spacer(modifier = Modifier.height(3.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFCBD5E1))
                 ) {
-                    // Shields
-                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        repeat(2) { i ->
-                            Icon(
-                                imageVector = Icons.Default.Shield,
-                                contentDescription = null,
-                                tint = if (i < shieldsLeft) Color(0xFF38BDF8) else Color.White.copy(alpha = 0.2f),
-                                modifier = Modifier.size(13.dp)
-                            )
-                        }
-                    }
-                    // Squad dots
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        team.forEach { member ->
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (member.isFainted) Color(0xFFEF4444).copy(alpha = 0.4f)
-                                        else if (isOpponent) Color(0xFFF59E0B) else VibrantAccentMint
-                                    )
-                            )
-                        }
-                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.65f)
+                            .fillMaxHeight()
+                            .background(Color(0xFF38BDF8))
+                    )
                 }
             }
         }
@@ -1191,43 +1284,102 @@ private fun FighterHudBar(
 }
 
 @Composable
-private fun MiniFighterPill(
-    fighter: BattleFighter,
-    sprite: Bitmap?,
+private fun RetroActionTile(
+    label: String,
+    accent: Color,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = Color.Black.copy(alpha = 0.28f),
-        border = BorderStroke(1.dp, fighter.type.badgeColor.copy(alpha = 0.4f)),
-        modifier = modifier
+        shape = RoundedCornerShape(10.dp),
+        color = Color.White,
+        border = BorderStroke(2.dp, RetroBorder),
+        modifier = modifier.clickable { onClick() }
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(8.dp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.fillMaxSize()
         ) {
-            FighterSpriteBox(
-                fighter = fighter,
-                sprite = sprite,
-                modifier = Modifier.size(46.dp)
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(accent)
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = fighter.name,
-                color = Color.White,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = "CP ${fighter.cp}",
-                color = fighter.type.badgeColor,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Bold
+                text = label,
+                color = RetroInk,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Black,
+                fontSize = 14.sp
             )
         }
     }
+}
+
+@Composable
+private fun RetroMoveButton(
+    move: BattleMove,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = Color.White,
+        border = BorderStroke(2.dp, if (move.hasPp) RetroBorder else Color(0xFF94A3B8)),
+        modifier = modifier
+            .alpha(if (move.hasPp) 1f else 0.45f)
+            .clickable(enabled = move.hasPp) { onClick() }
+    ) {
+        Column(
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 8.dp, vertical = 4.dp)
+        ) {
+            Text(
+                text = move.name.uppercase(),
+                color = RetroInk,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Black,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                TypePill(move.type)
+                Text(
+                    text = "PP ${move.currentPp}/${move.maxPp}",
+                    color = RetroInk,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 9.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GrassPad(modifier: Modifier = Modifier) {
+    val ovalShape = remember {
+        GenericShape { size, _ ->
+            addOval(androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height))
+        }
+    }
+    Box(
+        modifier = modifier
+            .clip(ovalShape)
+            .background(Color(0xFFA7D489))
+            .border(2.dp, Color(0xFF79A85B), ovalShape)
+    )
 }
 
 @Composable
@@ -1249,7 +1401,9 @@ private fun FighterSpriteBox(
             model = fighter.imageUrl,
             contentDescription = fighter.name,
             contentScale = ContentScale.Crop,
-            modifier = modifier.clip(CircleShape)
+            modifier = modifier
+                .clip(CircleShape)
+                .border(2.dp, Color.White.copy(alpha = 0.7f), CircleShape)
         )
     }
 }
@@ -1259,14 +1413,15 @@ private fun TypePill(type: BattleType) {
     Surface(
         shape = CircleShape,
         color = type.badgeColor.copy(alpha = 0.22f),
-        border = BorderStroke(1.dp, type.badgeColor.copy(alpha = 0.65f))
+        border = BorderStroke(1.dp, type.badgeColor.copy(alpha = 0.75f))
     ) {
         Text(
             text = type.label.uppercase(),
             color = type.badgeColor,
-            fontSize = 9.sp,
+            fontSize = 8.sp,
+            fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.Black,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
         )
     }
 }
