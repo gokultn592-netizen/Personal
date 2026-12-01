@@ -46,15 +46,20 @@ fun SpeciesHeroMedia(
     speciesName: String,
     scientificName: String,
     imageUrl: String,
+    isCaptured: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-    var modelState by remember(speciesName, scientificName) {
+    var modelState by remember(speciesName, scientificName, isCaptured) {
         mutableStateOf<Model3DState>(Model3DState.PhotoFallback(FallbackReason.NO_EXACT_MODEL_AVAILABLE))
     }
 
-    LaunchedEffect(speciesName, scientificName) {
+    LaunchedEffect(speciesName, scientificName, isCaptured) {
+        if (!isCaptured) {
+            modelState = Model3DState.PhotoFallback(FallbackReason.NO_EXACT_MODEL_AVAILABLE)
+            return@LaunchedEffect
+        }
         Model3DCacheManager.resolveOrDownloadModel(
             context = context,
             commonName = speciesName,

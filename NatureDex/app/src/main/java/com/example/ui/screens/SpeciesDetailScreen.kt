@@ -35,7 +35,13 @@ fun SpeciesDetailScreen(
     onBack: () -> Unit
 ) {
     val wishlist by viewModel.wishlist.collectAsState()
+    val capturedList by viewModel.capturedList.collectAsState()
     val isWishlisted = wishlist.any { it.speciesId == species.id }
+    val isCaptured = capturedList.any {
+        it.speciesId == species.id ||
+            it.scientificName.equals(species.scientificName, ignoreCase = true) ||
+            it.name.equals(species.name, ignoreCase = true)
+    }
     val scrollState = rememberScrollState()
 
     Box(
@@ -63,6 +69,7 @@ fun SpeciesDetailScreen(
                     speciesName = species.name,
                     scientificName = species.scientificName,
                     imageUrl = species.imageUrl,
+                    isCaptured = isCaptured,
                     modifier = Modifier.fillMaxSize()
                 )
 
