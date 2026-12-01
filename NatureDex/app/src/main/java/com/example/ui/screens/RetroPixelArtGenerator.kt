@@ -14,18 +14,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Converts any real wildlife photo into a crisp 64x64 GBA Pokemon-style cel-shaded sprite:
+ * Converts any real wildlife photo into a clean 76x76 GBA-style cel-shaded pixel sprite:
  * 1) Cuts out the foreground animal via on-device ML Kit Subject Segmentation (when available).
- * 2) Downsamples to 64x64 and applies clean GBA cel-shading (no noisy dithering).
- * 3) Adds a crisp dark-ink outline around the silhouette and high-contrast edges.
+ * 2) Downsamples to 76x76 and applies smooth 8-level cel-shading with natural color pop.
+ * 3) Adds a crisp dark-ink outline ONLY on the outer silhouette (never internal blotches).
  */
 object RetroPixelArtGenerator {
 
-    private const val SPRITE_GRID_SIZE = 64
+    private const val SPRITE_GRID_SIZE = 76
 
     private val segmenter by lazy {
         val options = SubjectSegmenterOptions.Builder()
@@ -36,7 +35,7 @@ object RetroPixelArtGenerator {
 
     /**
      * Loads the image (local file or cached Coil URL), segments the foreground animal,
-     * and converts it to a 64x64 GBA cel-shaded + outlined pixel sprite.
+     * and converts it to a clean 76x76 cel-shaded pixel sprite.
      */
     suspend fun generatePixelSprite(context: Context, imageModel: Any): Bitmap? = withContext(Dispatchers.Default) {
         try {
@@ -74,7 +73,7 @@ object RetroPixelArtGenerator {
     }
 
     /**
-     * Downsamples to [gridSize x gridSize] and applies GBA cel-shading + crisp dark outlines.
+     * Downsamples to [gridSize x gridSize] and applies clean cel-shading + outer silhouette outline.
      */
     fun pixelateBitmap(source: Bitmap, gridSize: Int = SPRITE_GRID_SIZE): Bitmap {
         val safeSize = gridSize.coerceIn(24, 96)
@@ -89,23 +88,24 @@ object RetroPixelArtGenerator {
     }
 
     /**
-     * Pure Kotlin GBA sprite algorithm:
-     * - Clean cel-shaded color quantization (no noisy Bayer dithering)
-     * - Crisp dark-ink outline (#181824) on silhouette boundaries and strong internal edges
+     * Pure Kotlin pixel-art pass:
+     * - Smooth 8-level cel-shading (preserves natural markings like tiger stripes & eyes)
+     * - Crisp dark-ink outline ONLY on outer alpha silhouette boundaries
      */
     fun quantizeGbaSpritePixels(pixels: IntArray, width: Int, height: Int): IntArray {
         val celPixels = IntArray(pixels.size)
-        val lums = IntArray(pixels.size)
+        val opaque = BooleanArray(pixels.size)
 
-        // Pass 1: Clean GBA cel-shading + saturation boost
+        // Pass 1: Clean cel-shading + natural saturation pop
         for (i in pixels.indices) {
             val px = pixels[i]
             val a = (px ushr 24) and 0xFF
             if (a < 110) {
                 celPixels[i] = 0
-                lums[i] = -1
+                opaque[i] = false
                 continue
             }
+            opaque[i] = true
 
             val r = (px ushr 16) and 0xFF
             val g = (px ushr 8) and 0xFF
@@ -113,8 +113,7 @@ object RetroPixelArtGenerator {
 
             val hsv = FloatArray(3)
             AndroidColor.RGBToHSV(r, g, b, hsv)
-            hsv[1] = (hsv[1] * 1.24f).coerceIn(0f, 1f)
-            hsv[2] = ((hsv[2] - 0.5f) * 1.12f + 0.5f).coerceIn(0f, 1f)
+            hsv[1] = (hsv[1] * 1.15f).coerceIn(0f, 1f)
             val popped = AndroidColor.HSVToColor(hsv)
 
             val qr = quantizeChannel((popped ushr 16) and 0xFF)
@@ -122,44 +121,23 @@ object RetroPixelArtGenerator {
             val qb = quantizeChannel(popped and 0xFF)
 
             celPixels[i] = (0xFF shl 24) or (qr shl 16) or (qg shl 8) or qb
-            lums[i] = (qr * 299 + qg * 587 + qb * 114) / 1000
         }
 
-        // Pass 2: GBA dark-ink outline (#181824) around silhouette & strong edges
+        // Pass 2: Outer silhouette outline ONLY (when bordering transparent background)
         val out = celPixels.copyOf()
         val outlineColor = (0xFF shl 24) or (0x18 shl 16) or (0x18 shl 8) or 0x24
         for (y in 0 until height) {
             for (x in 0 until width) {
                 val idx = y * width + x
-                if (lums[idx] < 0) continue
+                if (!opaque[idx]) continue
 
-                val myLum = lums[idx]
-                var isEdge = false
+                val bordersTransparent =
+                    (x > 0 && !opaque[idx - 1]) ||
+                        (x < width - 1 && !opaque[idx + 1]) ||
+                        (y > 0 && !opaque[idx - width]) ||
+                        (y < height - 1 && !opaque[idx + width])
 
-                val neighbors = arrayOf(
-                    x - 1 to y,
-                    x + 1 to y,
-                    x to y - 1,
-                    x to y + 1
-                )
-                for ((nx, ny) in neighbors) {
-                    if (nx !in 0 until width || ny !in 0 until height) {
-                        isEdge = true
-                        break
-                    }
-                    val nLum = lums[ny * width + nx]
-                    if (nLum < 0) {
-                        isEdge = true
-                        break
-                    }
-                    if (myLum - nLum < -58) {
-                        // Darker side of a strong contrast edge gets inked
-                        isEdge = true
-                        break
-                    }
-                }
-
-                if (isEdge && myLum < 210) {
+                if (bordersTransparent) {
                     out[idx] = outlineColor
                 }
             }
@@ -168,10 +146,10 @@ object RetroPixelArtGenerator {
     }
 
     /**
-     * Snaps an 8-bit channel (0..255) to 6 crisp cel-shaded levels (step = 51).
+     * Snaps an 8-bit channel (0..255) to 8 clean cel-shaded levels (step = 36).
      */
     fun quantizeChannel(value: Int): Int {
         val clamped = value.coerceIn(0, 255)
-        return ((clamped / 51f).roundToInt() * 51).coerceIn(0, 255)
+        return ((clamped / 36f).roundToInt() * 36).coerceIn(0, 255)
     }
 }
