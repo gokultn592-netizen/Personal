@@ -39,9 +39,45 @@ data class DefaultPhoto(
     }
 }
 
+// --- Observation Models for Real-world Sightings ---
+
+data class ObservationsResponse(
+    @Json(name = "total_results") val totalResults: Int,
+    @Json(name = "results") val results: List<ObservationItem>
+)
+
+data class ObservationItem(
+    @Json(name = "id") val id: Long,
+    @Json(name = "species_guess") val speciesGuess: String?,
+    @Json(name = "taxon") val taxon: Taxon?,
+    @Json(name = "geojson") val geojson: ObservationGeoJson?,
+    @Json(name = "location") val location: String?, // "lat,lng"
+    @Json(name = "photos") val photos: List<ObservationPhoto>?
+)
+
+data class ObservationGeoJson(
+    @Json(name = "coordinates") val coordinates: List<Double> // [lng, lat]
+)
+
+data class ObservationPhoto(
+    @Json(name = "id") val id: Long,
+    @Json(name = "url") val url: String?
+)
+
 // --- Retrofit Interface ---
 
 interface INaturalistService {
+    @GET("v1/observations")
+    suspend fun getNearbyObservations(
+        @Query("lat") lat: Double,
+        @Query("lng") lng: Double,
+        @Query("radius") radiusKm: Double = 5.0,
+        @Query("order_by") orderBy: String = "votes",
+        @Query("quality_grade") qualityGrade: String = "research",
+        @Query("has[]") hasPhotos: String = "photos",
+        @Query("per_page") perPage: Int = 30
+    ): ObservationsResponse
+
     @GET("v1/taxa")
     suspend fun searchTaxa(
         @Query("q") query: String,

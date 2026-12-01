@@ -35,6 +35,7 @@ import com.example.ui.viewmodel.NatureDexViewModel
 import coil.Coil
 import coil.ImageLoader
 import okhttp3.OkHttpClient
+import org.maplibre.android.MapLibre
 
 sealed class NavTab(
     val label: String,
@@ -85,6 +86,9 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             }
             .build()
         Coil.setImageLoader(imageLoader)
+
+        // Initialize MapLibre Native SDK once globally before any MapView is rendered
+        MapLibre.getInstance(this)
 
         enableEdgeToEdge()
         setContent {
@@ -159,7 +163,10 @@ fun MainAppLayout() {
                                 onSpeciesClick = { viewModel.showSpeciesDetail(it) }
                             )
                             is NavTab.Capture -> CaptureScreen(viewModel = viewModel)
-                            is NavTab.Map -> MapScreen(viewModel = viewModel)
+                            is NavTab.Map -> MapScreen(
+                                viewModel = viewModel,
+                                onNavigateToCapture = { viewModel.selectTab(NavTab.Capture) }
+                            )
                             is NavTab.Profile -> ProfileScreen(viewModel = viewModel)
                         }
                     }

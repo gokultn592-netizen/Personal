@@ -53,6 +53,9 @@ android {
     compose = true
     buildConfig = true
   }
+  androidResources {
+    noCompress += "tflite"
+  }
   testOptions { unitTests { isIncludeAndroidResources = true } }
 }
 
@@ -98,6 +101,11 @@ dependencies {
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.logging.interceptor)
   implementation(libs.moshi.kotlin)
+  implementation(libs.maplibre.android)
+  implementation(libs.mlkit.objectdetection)
+  implementation(libs.mlkit.imagelabeling)
+  implementation(libs.tensorflow.lite)
+  implementation(libs.sceneview)
   implementation(libs.okhttp)
   implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)

@@ -59,10 +59,10 @@ fun SpeciesDetailScreen(
                         alpha = heroAlpha
                     }
             ) {
-                AsyncImage(
-                    model = species.imageUrl,
-                    contentDescription = species.name,
-                    contentScale = ContentScale.Crop,
+                SpeciesHeroMedia(
+                    speciesName = species.name,
+                    scientificName = species.scientificName,
+                    imageUrl = species.imageUrl,
                     modifier = Modifier.fillMaxSize()
                 )
 

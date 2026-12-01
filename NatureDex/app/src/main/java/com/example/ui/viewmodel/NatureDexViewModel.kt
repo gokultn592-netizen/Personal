@@ -718,6 +718,29 @@ class NatureDexViewModel(application: Application) : AndroidViewModel(applicatio
     val capturedList: StateFlow<List<CapturedCreature>> = repository.capturedList
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    val cachedSightings: StateFlow<List<CachedWildlifeSighting>> = repository.cachedSightings
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private var lastQueriedLocation: Location? = null
+
+    fun refreshNearbySightings(force: Boolean = false) {
+        val loc = _currentLocation.value ?: return
+        val last = lastQueriedLocation
+        if (!force && last != null && loc.distanceTo(last) < 100f) {
+            // Player hasn't moved > 100 meters, use local Room cache (0ms latency)
+            return
+        }
+        lastQueriedLocation = loc
+        viewModelScope.launch {
+            repository.getNearbyWildlifeSightings(
+                lat = loc.latitude,
+                lng = loc.longitude,
+                radiusKm = 5.0,
+                forceRefresh = force
+            )
+        }
+    }
+
     val wishlist: StateFlow<List<WishlistCreature>> = repository.wishlist
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
@@ -765,49 +788,42 @@ class NatureDexViewModel(application: Application) : AndroidViewModel(applicatio
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
-    // Combined species catalog (pre-populated offline + loaded from iNaturalist)
+    // Combined species catalog (pre-populated offline + loaded from iNaturalist) with ranked fuzzy search
     val displayedSpecies: StateFlow<List<DefaultSpecies>> = combine(
         _searchQuery,
         _selectedCategory,
         _iNaturalistResults,
         _speciesList
     ) { query, category, onlineResults, offlineList ->
-        val offlineFiltered = offlineList.filter { species ->
-            val matchesSearch = species.name.contains(query, ignoreCase = true) ||
-                    species.scientificName.contains(query, ignoreCase = true)
-            val matchesCategory = category == "All" || species.category.equals(category, ignoreCase = true)
-            matchesSearch && matchesCategory
-        }
-
-        val onlineFiltered = onlineResults.filter { species ->
-            val matchesSearch = species.name.contains(query, ignoreCase = true) ||
-                    species.scientificName.contains(query, ignoreCase = true)
-            val matchesCategory = category == "All" || species.category.equals(category, ignoreCase = true)
-            matchesSearch && matchesCategory
-        }
-
-        val mergedList = (offlineFiltered + onlineFiltered).distinctBy { it.scientificName.lowercase() }
-        mergedList
+        val mergedList = (offlineList + onlineResults).distinctBy { it.scientificName.lowercase() }
+        SpeciesSearchEngine.rankAndFilter(mergedList, query, category)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DefaultSpeciesList.list)
 
     fun setSearchQuery(query: String) {
         _searchQuery.value = query
+        triggerINaturalistFetch(query, debounceMs = 350L)
     }
 
     fun setCategory(category: String) {
         _selectedCategory.value = category
-        triggerINaturalistFetch(_searchQuery.value)
+        triggerINaturalistFetch(_searchQuery.value, debounceMs = 0L)
     }
 
-    private fun triggerINaturalistFetch(query: String) {
+    private fun triggerINaturalistFetch(query: String, debounceMs: Long = 0L) {
+        val trimmed = query.trim()
         val category = _selectedCategory.value
-        if (query.length < 3 && category == "All") {
+        if (trimmed.length < 2 && category == "All") {
+            searchJob?.cancel()
             _iNaturalistResults.value = emptyList()
+            _isSearching.value = false
             return
         }
 
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
+            if (debounceMs > 0L) {
+                kotlinx.coroutines.delay(debounceMs)
+            }
             _isSearching.value = true
             try {
                 val iconicTaxon = when (category) {
@@ -820,7 +836,11 @@ class NatureDexViewModel(application: Application) : AndroidViewModel(applicatio
                     else -> null
                 }
 
-                val results = repository.autocompleteINaturalist(query, iconicTaxon)
+                val results = if (trimmed.isNotEmpty()) {
+                    repository.autocompleteINaturalist(trimmed, iconicTaxon)
+                } else {
+                    repository.searchINaturalistTaxa("", iconicTaxon, perPage = 20)
+                }
                 val mapped = repository.mapINaturalistResultsToSpecies(results, category)
                 _iNaturalistResults.value = mapped
             } catch (e: Exception) {
@@ -899,6 +919,66 @@ class NatureDexViewModel(application: Application) : AndroidViewModel(applicatio
 
         val fetchedUrl = repository.resolveRealSpeciesImage(creature.name, creature.scientificName)
         _scannedCreatureImageUrl.value = fetchedUrl ?: "https://images.unsplash.com/photo-1472214222555-d40d5cca4987?w=500"
+    }
+
+    /**
+     * Phase 3: On-Device Edge AI Species Classification (~40-50ms, 100% offline, ₹0 cost).
+     * Optionally enriches scientific taxonomy via free iNaturalist API if online.
+     */
+    fun classifyCapturedBitmap(
+        bitmap: android.graphics.Bitmap,
+        primaryTarget: com.example.ml.LiveOrganismTarget? = null,
+        localImagePath: String? = null
+    ) {
+        viewModelScope.launch {
+            _isScanningAPI.value = true
+            _scanningError.value = null
+            _currentScannedCreature.value = null
+            _scannedCreatureImageUrl.value = null
+
+            try {
+                val onDeviceResult = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    com.example.ml.OnDeviceSpeciesClassifier.classify(getApplication(), bitmap, primaryTarget)
+                }
+
+                // Optional online enrichment from free iNaturalist Taxa API (zero API key required)
+                val enriched = try {
+                    kotlinx.coroutines.withTimeoutOrNull(2500L) {
+                        val queryTerm = if (onDeviceResult.scientificName != "Aves" &&
+                            !onDeviceResult.scientificName.startsWith("Specimen")
+                        ) {
+                            onDeviceResult.scientificName
+                        } else {
+                            onDeviceResult.name
+                        }
+                        val taxa = repository.searchINaturalistTaxa(query = queryTerm, perPage = 1)
+                        val topTaxon = taxa.firstOrNull()
+                        if (topTaxon != null) {
+                            onDeviceResult.copy(
+                                name = topTaxon.preferredCommonName?.takeIf { it.isNotBlank() } ?: onDeviceResult.name,
+                                scientificName = topTaxon.name.takeIf { it.isNotBlank() } ?: onDeviceResult.scientificName
+                            )
+                        } else {
+                            onDeviceResult
+                        }
+                    } ?: onDeviceResult
+                } catch (_: Exception) {
+                    onDeviceResult
+                }
+
+                _currentScannedCreature.value = enriched
+                if (localImagePath != null) {
+                    _scannedCreatureImageUrl.value = localImagePath
+                } else {
+                    resolveImageForScanned(enriched)
+                }
+            } catch (e: Exception) {
+                Log.e("NatureDex", "classifyCapturedBitmap failed", e)
+                _scanningError.value = "On-device classification error: ${e.message}"
+            } finally {
+                _isScanningAPI.value = false
+            }
+        }
     }
 
     fun scanImageWithGemini(base64Image: String, localImagePath: String? = null) {
@@ -1180,6 +1260,7 @@ class NatureDexViewModel(application: Application) : AndroidViewModel(applicatio
                     val location = locationResult.lastLocation
                     if (location != null) {
                         _currentLocation.value = location
+                        refreshNearbySightings()
                         Log.d("NatureDex", "Continuous Fused Location update: ${location.latitude}, ${location.longitude}")
                     }
                 }

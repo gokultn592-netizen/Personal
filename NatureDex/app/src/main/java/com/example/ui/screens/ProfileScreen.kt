@@ -103,6 +103,21 @@ fun ProfileScreen(viewModel: NatureDexViewModel) {
             } catch (e: Exception) {
                 android.widget.Toast.makeText(context, "Google Sign-In failed: ${e.localizedMessage}", android.widget.Toast.LENGTH_LONG).show()
             }
+        } else {
+            val task = GoogleSignIn.getSignedInAccountFromIntent(result.data)
+            try {
+                task.getResult(ApiException::class.java)
+            } catch (e: ApiException) {
+                val hint = if (e.statusCode == 10) {
+                    "Google Sign-In config mismatch (Code 10: Add debug SHA-1 in Firebase Console)"
+                } else {
+                    "Google Sign-In cancelled/failed (Code ${e.statusCode})"
+                }
+                android.util.Log.e("NatureDexAuth", "Sign-in failed code=${e.statusCode}", e)
+                android.widget.Toast.makeText(context, hint, android.widget.Toast.LENGTH_LONG).show()
+            } catch (_: Exception) {
+                // User cancelled dialog
+            }
         }
     }
 
@@ -118,7 +133,18 @@ fun ProfileScreen(viewModel: NatureDexViewModel) {
     }
 
     fun triggerSignIn() {
-        val webClientId = com.example.BuildConfig.GOOGLE_WEB_CLIENT_ID
+        val envClientId = com.example.BuildConfig.GOOGLE_WEB_CLIENT_ID
+        val resDefaultId = try {
+            context.getString(com.example.R.string.default_web_client_id)
+        } catch (_: Exception) {
+            ""
+        }
+        val webClientId = if (envClientId.isNotBlank() && !envClientId.contains("YOUR_") && !envClientId.contains("dummy")) {
+            envClientId
+        } else {
+            resDefaultId
+        }
+
         if (webClientId.isNotEmpty() && !webClientId.contains("YOUR_")) {
             try {
                 val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
@@ -131,6 +157,7 @@ fun ProfileScreen(viewModel: NatureDexViewModel) {
                     authLauncher.launch(intent)
                 }
             } catch (e: Exception) {
+                android.util.Log.e("NatureDexAuth", "triggerSignIn failed", e)
                 signInAnonymously()
             }
         } else {

@@ -70,4 +70,20 @@ interface NatureDexDao {
 
     @Query("DELETE FROM completed_achievements")
     suspend fun clearAllAchievements()
+
+    // --- Cached Wildlife Sightings (Spatial Caching) ---
+    @Query("SELECT * FROM cached_wildlife_sightings WHERE expiresAt > :currentTime ORDER BY observedAt DESC")
+    fun getActiveCachedSightings(currentTime: Long = System.currentTimeMillis()): Flow<List<CachedWildlifeSighting>>
+
+    @Query("SELECT * FROM cached_wildlife_sightings WHERE expiresAt > :currentTime")
+    suspend fun getActiveCachedSightingsOnce(currentTime: Long = System.currentTimeMillis()): List<CachedWildlifeSighting>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCachedSightings(sightings: List<CachedWildlifeSighting>)
+
+    @Query("DELETE FROM cached_wildlife_sightings WHERE expiresAt <= :currentTime")
+    suspend fun purgeExpiredSightings(currentTime: Long = System.currentTimeMillis())
+
+    @Query("DELETE FROM cached_wildlife_sightings")
+    suspend fun clearAllCachedSightings()
 }

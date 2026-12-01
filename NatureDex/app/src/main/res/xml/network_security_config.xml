@@ -8,6 +8,8 @@
         <domain includeSubdomains="true">googleusercontent.com</domain>
         <domain includeSubdomains="true">unpkg.com</domain>
         <domain includeSubdomains="true">openstreetmap.org</domain>
+        <domain includeSubdomains="true">openfreemap.org</domain>
+        <domain includeSubdomains="true">raw.githubusercontent.com</domain>
         <domain includeSubdomains="true">cartocdn.com</domain>
     </domain-config>
     <base-config cleartextTrafficPermitted="false">

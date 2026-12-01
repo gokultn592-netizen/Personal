@@ -1,10 +1,12 @@
 package com.example.ui.screens
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.location.Location
 import android.widget.Toast
 import androidx.compose.animation.*
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,43 +20,117 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import coil.compose.AsyncImage
+import com.example.data.CachedWildlifeSighting
 import com.example.data.CapturedCreature
-import com.example.ui.viewmodel.NatureDexViewModel
 import com.example.ui.theme.*
+import com.example.ui.viewmodel.NatureDexViewModel
 import kotlinx.coroutines.launch
+import org.maplibre.android.MapLibre
+import org.maplibre.android.annotations.IconFactory
+import org.maplibre.android.annotations.Marker
+import org.maplibre.android.annotations.MarkerOptions
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.location.LocationComponentActivationOptions
+import org.maplibre.android.location.modes.CameraMode
+import org.maplibre.android.location.modes.RenderMode
+import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.Style
 import java.text.SimpleDateFormat
 import java.util.*
-import android.util.Base64
-import android.webkit.JavascriptInterface
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import kotlin.math.roundToInt
+
+// Unified Map Target representing either a real live sighting or a past capture
+sealed class MapWildlifeTarget {
+    data class Hotspot(val sighting: CachedWildlifeSighting) : MapWildlifeTarget()
+    data class Captured(val creature: CapturedCreature) : MapWildlifeTarget()
+
+    val id: String
+        get() = when (this) {
+            is Hotspot -> "hotspot_${sighting.id}"
+            is Captured -> "captured_${creature.id}"
+        }
+
+    val name: String
+        get() = when (this) {
+            is Hotspot -> sighting.speciesName
+            is Captured -> creature.name
+        }
+
+    val scientificName: String
+        get() = when (this) {
+            is Hotspot -> sighting.scientificName
+            is Captured -> creature.scientificName
+        }
+
+    val category: String
+        get() = when (this) {
+            is Hotspot -> sighting.category
+            is Captured -> creature.category
+        }
+
+    val rarity: String
+        get() = when (this) {
+            is Hotspot -> sighting.rarity
+            is Captured -> creature.rarity
+        }
+
+    val imageUrl: String
+        get() = when (this) {
+            is Hotspot -> sighting.imageUrl
+            is Captured -> creature.imageUrl
+        }
+
+    val latitude: Double
+        get() = when (this) {
+            is Hotspot -> sighting.latitude
+            is Captured -> creature.latitude
+        }
+
+    val longitude: Double
+        get() = when (this) {
+            is Hotspot -> sighting.longitude
+            is Captured -> creature.longitude
+        }
+}
 
 @Composable
-fun MapScreen(viewModel: NatureDexViewModel) {
+fun MapScreen(
+    viewModel: NatureDexViewModel,
+    onNavigateToCapture: (() -> Unit)? = null
+) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    // Observe State
     val capturedList by viewModel.capturedList.collectAsState()
+    val cachedSightings by viewModel.cachedSightings.collectAsState()
     val currentLocation by viewModel.currentLocation.collectAsState()
     val currentEnvironmentalWeather by viewModel.currentEnvironmentalWeather.collectAsState()
 
     var selectedCategory by remember { mutableStateOf("All") }
-    var selectedCreature by remember { mutableStateOf<CapturedCreature?>(null) }
+    var selectedTarget by remember { mutableStateOf<MapWildlifeTarget?>(null) }
+    var maplibreMapRef by remember { mutableStateOf<MapLibreMap?>(null) }
+    var isMapStyleLoaded by remember { mutableStateOf(false) }
 
-    // Start tracking location on launch, stop when screen is disposed
+    val coroutineScope = rememberCoroutineScope()
+
+    // Location Tracking Lifecycle
     DisposableEffect(Unit) {
         viewModel.startTrackingLocation()
         onDispose {
@@ -62,38 +138,127 @@ fun MapScreen(viewModel: NatureDexViewModel) {
         }
     }
 
-    var mapHtmlContent by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) {
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            try {
-                val css = context.assets.open("leaflet.css").bufferedReader().use { it.readText() }
-                val js = context.assets.open("leaflet.js").bufferedReader().use { it.readText() }
-                var html = context.assets.open("map.html").bufferedReader().use { it.readText() }
-                html = html.replace("<link rel=\"stylesheet\" href=\"leaflet.css\" />", "<style>$css</style>")
-                html = html.replace("<script src=\"leaflet.js\"></script>", "<script>$js</script>")
-                mapHtmlContent = html
-            } catch (e: Exception) {
-                android.util.Log.e("NatureDexMap", "Failed to load map assets", e)
-            }
-        }
+    // Ensure MapLibre is initialized
+    remember {
+        MapLibre.getInstance(context)
     }
 
     val categories = listOf("All", "Animals", "Birds", "Fish", "Insects", "Reptiles", "Plants")
 
-    val filteredList = remember(capturedList, selectedCategory) {
+    // Filtered targets (Combining live real sightings with player captures)
+    val combinedTargets = remember(capturedList, cachedSightings, selectedCategory) {
+        val hotspots = cachedSightings.map { MapWildlifeTarget.Hotspot(it) }
+        val captured = capturedList.map { MapWildlifeTarget.Captured(it) }
+        val all = hotspots + captured
         if (selectedCategory == "All") {
-            capturedList
+            all
         } else {
-            capturedList.filter { it.category.equals(selectedCategory, ignoreCase = true) }
+            all.filter { it.category.equals(selectedCategory, ignoreCase = true) }
         }
     }
 
-    val coroutineScope = rememberCoroutineScope()
+    // MapView instance with lifecycle synchronization
+    val mapView = remember {
+        MapView(context).apply {
+            getMapAsync { map ->
+                maplibreMapRef = map
+                // High-performance OpenFreeMap Dark Vector Tile Style (100% Free & Fast)
+                map.setStyle(Style.Builder().fromUri("https://tiles.openfreemap.org/styles/dark")) { style ->
+                    isMapStyleLoaded = true
+                    enableLocationComponent(context, map, style)
+                }
+            }
+        }
+    }
+
+    // Forward Android Lifecycle events to MapLibre MapView to prevent memory leaks
+    DisposableEffect(lifecycleOwner, mapView) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> mapView.onStart()
+                Lifecycle.Event.ON_RESUME -> mapView.onResume()
+                Lifecycle.Event.ON_PAUSE -> mapView.onPause()
+                Lifecycle.Event.ON_STOP -> mapView.onStop()
+                Lifecycle.Event.ON_DESTROY -> mapView.onDestroy()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            try {
+                maplibreMapRef?.locationComponent?.let { lc ->
+                    if (lc.isLocationComponentActivated) {
+                        lc.isLocationComponentEnabled = false
+                    }
+                }
+            } catch (_: Exception) {
+            }
+            mapView.onPause()
+            mapView.onStop()
+            mapView.onDestroy()
+        }
+    }
+
+    // Update Markers when targets or style change
+    LaunchedEffect(combinedTargets, isMapStyleLoaded) {
+        val map = maplibreMapRef
+        if (map != null && isMapStyleLoaded) {
+            map.clear()
+
+            val iconFactory = IconFactory.getInstance(context)
+            val markersMap = mutableMapOf<Marker, MapWildlifeTarget>()
+
+            combinedTargets.forEach { target ->
+                val markerBitmap = createMarkerBitmap(target.rarity, target is MapWildlifeTarget.Hotspot)
+                val icon = iconFactory.fromBitmap(markerBitmap)
+
+                val marker = map.addMarker(
+                    MarkerOptions()
+                        .position(LatLng(target.latitude, target.longitude))
+                        .title(target.name)
+                        .snippet(target.scientificName)
+                        .icon(icon)
+                )
+                markersMap[marker] = target
+            }
+
+            map.setOnMarkerClickListener { clickedMarker ->
+                val target = markersMap[clickedMarker]
+                if (target != null) {
+                    selectedTarget = target
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+    }
+
+    // Smoothly pan camera to current location on initial location lock
+    var hasCenteredInitial by remember { mutableStateOf(false) }
+    LaunchedEffect(currentLocation, isMapStyleLoaded) {
+        val loc = currentLocation
+        val map = maplibreMapRef
+        if (loc != null && map != null && isMapStyleLoaded && !hasCenteredInitial) {
+            hasCenteredInitial = true
+            map.animateCamera(
+                CameraUpdateFactory.newCameraPosition(
+                    CameraPosition.Builder()
+                        .target(LatLng(loc.latitude, loc.longitude))
+                        .zoom(14.5)
+                        .tilt(25.0) // 3D perspective tilt like Pokémon GO!
+                        .build()
+                ),
+                1200
+            )
+        }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0F1E16)) // Immersive dark wild background
+            .background(Color(0xFF0F1E16))
     ) {
         // --- 1. HEADER BANNER ---
         Box(
@@ -121,10 +286,28 @@ fun MapScreen(viewModel: NatureDexViewModel) {
                         letterSpacing = 1.sp
                     )
                     Text(
-                        text = "Weather: $currentEnvironmentalWeather | Total: ${capturedList.size} captures",
+                        text = "Weather: $currentEnvironmentalWeather | Hotspots: ${cachedSightings.size} | Captures: ${capturedList.size}",
                         fontSize = 11.sp,
                         color = VibrantLightMintLabel,
                         fontWeight = FontWeight.Medium
+                    )
+                }
+
+                // Refresh Button
+                IconButton(
+                    onClick = {
+                        viewModel.refreshNearbySightings(force = true)
+                        Toast.makeText(context, "Scanning local biodiversity hotspots...", Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier
+                        .background(Color.White.copy(alpha = 0.15f), CircleShape)
+                        .size(36.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = "Refresh Hotspots",
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
@@ -158,6 +341,7 @@ fun MapScreen(viewModel: NatureDexViewModel) {
             }
         }
 
+        // --- 3. HARDWARE-ACCELERATED MAPLIBRE MAP VIEW ---
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -167,194 +351,99 @@ fun MapScreen(viewModel: NatureDexViewModel) {
                 .border(2.dp, PaleGreen, RoundedCornerShape(24.dp))
                 .background(Color.Black)
         ) {
-            if (mapHtmlContent == null) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(color = VibrantAccentMint)
-                }
-            } else {
-                var isPageLoaded by remember { mutableStateOf(false) }
-                var hasCentered by remember { mutableStateOf(false) }
-                var webViewRef by remember { mutableStateOf<WebView?>(null) }
+            AndroidView(
+                factory = { mapView },
+                modifier = Modifier.fillMaxSize()
+            )
 
-                AndroidView(
-                    modifier = Modifier.fillMaxSize(),
-                    factory = { ctx ->
-                        WebView(ctx).apply {
-                            layoutParams = android.view.ViewGroup.LayoutParams(
-                                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                                android.view.ViewGroup.LayoutParams.MATCH_PARENT
-                            )
-                            settings.javaScriptEnabled = true
-                            settings.domStorageEnabled = true
-                            settings.allowFileAccess = true
-                            settings.allowContentAccess = true
-                            settings.allowFileAccessFromFileURLs = true
-                            settings.allowUniversalAccessFromFileURLs = true
-                            isHorizontalScrollBarEnabled = false
-                            isVerticalScrollBarEnabled = false
-
-                            webChromeClient = object : android.webkit.WebChromeClient() {
-                                override fun onConsoleMessage(consoleMessage: android.webkit.ConsoleMessage?): Boolean {
-                                    android.util.Log.d("NatureDexMapWebView", "${consoleMessage?.message()} -- From line ${consoleMessage?.lineNumber()} of ${consoleMessage?.sourceId()}")
-                                    return true
-                                }
-                            }
-
-                            addJavascriptInterface(object {
-                                @JavascriptInterface
-                                fun onMarkerClicked(id: Int) {
-                                    coroutineScope.launch {
-                                        val creature = filteredList.find { it.id == id }
-                                        selectedCreature = creature
-                                    }
-                                }
-                            }, "AndroidBridge")
-
-                            webViewClient = object : WebViewClient() {
-                                override fun onPageFinished(view: WebView?, url: String?) {
-                                    isPageLoaded = true
-                                    val json = buildCreaturesJson(filteredList)
-                                    val base64 = Base64.encodeToString(json.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-                                    view?.evaluateJavascript("updateMarkers(atob('$base64'))", null)
-
-                                    val loc = currentLocation ?: Location("").apply {
-                                        latitude = 13.0827
-                                        longitude = 80.2707
-                                    }
-                                    view?.evaluateJavascript("updateUserLocation(${loc.latitude}, ${loc.longitude})", null)
-
-                                    if (!hasCentered) {
-                                        view?.evaluateJavascript("centerMap(${loc.latitude}, ${loc.longitude}, 13)", null)
-                                        hasCentered = true
-                                    }
-                                }
-
-                                override fun onReceivedError(
-                                    view: WebView?,
-                                    request: android.webkit.WebResourceRequest?,
-                                    error: android.webkit.WebResourceError?
-                                ) {
-                                    super.onReceivedError(view, request, error)
-                                    android.util.Log.e("NatureDexMapWebView", "Error loading resource: ${request?.url} - Error: ${error?.description} (${error?.errorCode})")
-                                }
-
-                                override fun onReceivedHttpError(
-                                    view: WebView?,
-                                    request: android.webkit.WebResourceRequest?,
-                                    errorResponse: android.webkit.WebResourceResponse?
-                                ) {
-                                    super.onReceivedHttpError(view, request, errorResponse)
-                                    android.util.Log.e("NatureDexMapWebView", "HTTP Error loading resource: ${request?.url} - Status: ${errorResponse?.statusCode}")
-                                }
-                            }
-
-                            loadDataWithBaseURL("https://openstreetmap.org", mapHtmlContent!!, "text/html", "UTF-8", null)
-                            webViewRef = this
-                        }
-                    },
-                    update = { webView ->
-                        if (isPageLoaded) {
-                            val json = buildCreaturesJson(filteredList)
-                            val base64 = Base64.encodeToString(json.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-                            webView.evaluateJavascript("updateMarkers(atob('$base64'))", null)
-
-                             val loc = currentLocation ?: Location("").apply {
-                                 latitude = 13.0827
-                                 longitude = 80.2707
-                             }
-                             webView.evaluateJavascript("updateUserLocation(${loc.latitude}, ${loc.longitude})", null)
-
-                             if (!hasCentered && currentLocation != null) {
-                                 webView.evaluateJavascript("centerMap(${loc.latitude}, ${loc.longitude}, 13)", null)
-                                 hasCentered = true
-                             }
-                        }
+            // --- 4. FLOATING RARITY & HOTSPOT LEGEND ---
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(12.dp)
+                    .background(Color.Black.copy(alpha = 0.75f), RoundedCornerShape(10.dp))
+                    .padding(8.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Radar Hotspots:", fontSize = 9.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(modifier = Modifier.size(7.dp).background(Color(0xFF52B788), CircleShape))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("Common", fontSize = 8.sp, color = Color.LightGray)
                     }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(modifier = Modifier.size(7.dp).background(Color(0xFF457B9D), CircleShape))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("Uncommon", fontSize = 8.sp, color = Color.LightGray)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(modifier = Modifier.size(7.dp).background(Color(0xFFFFB703), CircleShape))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("Rare", fontSize = 8.sp, color = Color.LightGray)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(modifier = Modifier.size(7.dp).background(Color(0xFF9D4EDD), CircleShape))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("Legendary", fontSize = 8.sp, color = Color.LightGray)
+                    }
+                }
+            }
+
+            // --- 5. FLOATING CENTER LOCATION BUTTON ---
+            IconButton(
+                onClick = {
+                    val loc = currentLocation
+                    val map = maplibreMapRef
+                    if (loc != null && map != null) {
+                        map.animateCamera(
+                            CameraUpdateFactory.newCameraPosition(
+                                CameraPosition.Builder()
+                                    .target(LatLng(loc.latitude, loc.longitude))
+                                    .zoom(15.5)
+                                    .tilt(30.0)
+                                    .build()
+                            ),
+                            1000
+                        )
+                    } else {
+                        Toast.makeText(context, "Acquiring GPS lock...", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(12.dp)
+                    .background(Color(0xFF0F1E16).copy(alpha = 0.85f), CircleShape)
+                    .border(1.dp, PaleGreen, CircleShape)
+                    .size(42.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.MyLocation,
+                    contentDescription = "Center on player location",
+                    tint = VibrantAccentMint,
+                    modifier = Modifier.size(22.dp)
                 )
-
-                // --- 4. FLOATING LEGEND ---
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(12.dp)
-                        .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
-                        .padding(6.dp)
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text("Rarity Markers:", fontSize = 8.sp, color = Color.White, fontWeight = FontWeight.Bold)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(modifier = Modifier.size(6.dp).background(Color(0xFF52B788), CircleShape))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Common", fontSize = 8.sp, color = Color.LightGray)
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(modifier = Modifier.size(6.dp).background(Color(0xFF457B9D), CircleShape))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Uncommon", fontSize = 8.sp, color = Color.LightGray)
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(modifier = Modifier.size(6.dp).background(Color(0xFFFFB703), CircleShape))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Rare", fontSize = 8.sp, color = Color.LightGray)
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(modifier = Modifier.size(6.dp).background(Color(0xFF9D4EDD), CircleShape))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Legendary", fontSize = 8.sp, color = Color.LightGray)
-                        }
-                    }
-                }
-
-                // --- 5. FLOATING CENTER LOCATION BUTTON ---
-                IconButton(
-                    onClick = {
-                        val loc = currentLocation ?: Location("").apply {
-                            latitude = 13.0827
-                            longitude = 80.2707
-                        }
-                        webViewRef?.evaluateJavascript("centerMap(${loc.latitude}, ${loc.longitude}, 13)", null)
-                    },
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(12.dp)
-                        .background(Color(0xFF0F1E16).copy(alpha = 0.8f), CircleShape)
-                        .border(1.dp, PaleGreen, CircleShape)
-                        .size(40.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.MyLocation,
-                        contentDescription = "Center on current location",
-                        tint = VibrantAccentMint,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
             }
         }
 
         // --- 6. SELECTED CREATURE POPUP DETAIL CARD ---
         AnimatedVisibility(
-            visible = selectedCreature != null,
+            visible = selectedTarget != null,
             enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
             exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
         ) {
-            selectedCreature?.let { creature ->
-                val dateStr = remember(creature.dateCaptured) {
-                    val sdf = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault())
-                    sdf.format(Date(creature.dateCaptured))
-                }
-
-                var tts: android.speech.tts.TextToSpeech? by remember { mutableStateOf(null) }
-                var isTtsLoading by remember { mutableStateOf(false) }
-
-                DisposableEffect(Unit) {
-                    onDispose {
-                        tts?.stop()
-                        tts?.shutdown()
+            selectedTarget?.let { target ->
+                val playerLoc = currentLocation
+                val targetLoc = remember(target.latitude, target.longitude) {
+                    Location("").apply {
+                        latitude = target.latitude
+                        longitude = target.longitude
                     }
                 }
+                val distanceMeters = remember(playerLoc, targetLoc) {
+                    playerLoc?.distanceTo(targetLoc)?.roundToInt()
+                }
+
+                val isWithinEncounterRange = (distanceMeters != null && distanceMeters <= 60)
 
                 Card(
                     modifier = Modifier
@@ -364,134 +453,145 @@ fun MapScreen(viewModel: NatureDexViewModel) {
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     border = androidx.compose.foundation.BorderStroke(1.dp, PaleGreen)
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // Creature image
-                        AsyncImage(
-                            model = creature.imageUrl,
-                            contentDescription = creature.name,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(90.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .border(1.dp, PaleGreen, RoundedCornerShape(16.dp))
-                        )
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            // Creature Image with Coil Cache
+                            AsyncImage(
+                                model = target.imageUrl,
+                                contentDescription = target.name,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(80.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .border(1.dp, PaleGreen, RoundedCornerShape(16.dp))
+                            )
 
-                        Spacer(modifier = Modifier.width(14.dp))
+                            Spacer(modifier = Modifier.width(14.dp))
 
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = creature.name,
-                                    fontSize = 17.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = VibrantHeaderGreen
-                                )
-
-                                Box(
-                                    modifier = Modifier
-                                        .background(VibrantSoftGreenHighlight, RoundedCornerShape(6.dp))
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = creature.category.uppercase(),
-                                        fontSize = 7.sp,
+                                        text = target.name,
+                                        fontSize = 17.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = VibrantHeaderGreen
                                     )
-                                }
-                            }
 
-                            Text(
-                                text = creature.scientificName,
-                                fontSize = 11.sp,
-                                fontStyle = FontStyle.Italic,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                            )
-
-                            Spacer(modifier = Modifier.height(4.dp))
-
-                            Text(
-                                text = "Captured: $dateStr",
-                                fontSize = 10.sp,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                            )
-                            Text(
-                                text = rememberAddressText(creature.latitude, creature.longitude),
-                                fontSize = 10.sp,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-                            )
-                            Text(
-                                text = "Tool: ${creature.capturedWithTool} | Rarity: ${creature.rarity}",
-                                fontSize = 10.sp,
-                                color = Color(0xFF2D6A4F),
-                                fontWeight = FontWeight.Bold
-                              )
-                        }
-
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            // TTS Speaker
-                            IconButton(
-                                onClick = {
-                                    if (tts == null) {
-                                        isTtsLoading = true
-                                        tts = android.speech.tts.TextToSpeech(context) { status ->
-                                            isTtsLoading = false
-                                            if (status == android.speech.tts.TextToSpeech.SUCCESS) {
-                                                tts?.language = Locale.US
-                                                val textToSpeak = "${creature.name}, scientifically known as ${creature.scientificName}. This ${creature.category} has a rarity of ${creature.rarity} and was captured with a ${creature.capturedWithTool}."
-                                                tts?.speak(textToSpeak, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, null)
-                                            } else {
-                                                Toast.makeText(context, "TTS failed to initialize", Toast.LENGTH_SHORT).show()
-                                            }
-                                        }
-                                    } else {
-                                        val textToSpeak = "${creature.name}, scientifically known as ${creature.scientificName}. This ${creature.category} has a rarity of ${creature.rarity} and was captured with a ${creature.capturedWithTool}."
-                                        tts?.speak(textToSpeak, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, null)
+                                    Box(
+                                        modifier = Modifier
+                                            .background(VibrantSoftGreenHighlight, RoundedCornerShape(6.dp))
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = if (target is MapWildlifeTarget.Hotspot) "WILD SIGHTING" else "REGISTERED",
+                                            fontSize = 7.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = VibrantHeaderGreen
+                                        )
                                     }
-                                },
-                                modifier = Modifier
-                                    .background(VibrantSoftGreenHighlight, CircleShape)
-                                    .size(36.dp)
-                            ) {
-                                if (isTtsLoading) {
-                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = VibrantHeaderGreen)
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Default.VolumeUp,
-                                        contentDescription = "Speak Guide",
-                                        tint = VibrantHeaderGreen,
-                                        modifier = Modifier.size(18.dp)
+                                }
+
+                                Text(
+                                    text = target.scientificName,
+                                    fontSize = 11.sp,
+                                    fontStyle = FontStyle.Italic,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                                )
+
+                                Spacer(modifier = Modifier.height(4.dp))
+
+                                Text(
+                                    text = "Rarity: ${target.rarity} | Category: ${target.category}",
+                                    fontSize = 10.sp,
+                                    color = Color(0xFF2D6A4F),
+                                    fontWeight = FontWeight.Bold
+                                )
+
+                                if (distanceMeters != null) {
+                                    Text(
+                                        text = "📍 $distanceMeters meters away",
+                                        fontSize = 10.sp,
+                                        color = if (isWithinEncounterRange) VibrantAccentMint else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                                        fontWeight = FontWeight.Medium
                                     )
                                 }
                             }
 
-                            // Close Details Button
+                            // Close Button
                             IconButton(
-                                onClick = { selectedCreature = null },
+                                onClick = { selectedTarget = null },
                                 modifier = Modifier
                                     .background(Color.LightGray.copy(alpha = 0.2f), CircleShape)
-                                    .size(36.dp)
+                                    .size(32.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
                                     contentDescription = "Close details",
                                     tint = Color.Gray,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
+                            }
+                        }
+
+                        // Action Buttons: Track or Start Encounter
+                        if (target is MapWildlifeTarget.Hotspot) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                // Track / Focus Button
+                                OutlinedButton(
+                                    onClick = {
+                                        maplibreMapRef?.animateCamera(
+                                            CameraUpdateFactory.newCameraPosition(
+                                                CameraPosition.Builder()
+                                                    .target(LatLng(target.latitude, target.longitude))
+                                                    .zoom(16.5)
+                                                    .tilt(35.0)
+                                                    .build()
+                                            ),
+                                            800
+                                        )
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Icon(Icons.Default.Navigation, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Track", fontSize = 12.sp)
+                                }
+
+                                // Encounter Button (Ready when in range)
+                                Button(
+                                    onClick = {
+                                        if (isWithinEncounterRange) {
+                                            onNavigateToCapture?.invoke()
+                                        } else {
+                                            Toast.makeText(context, "Move within 60 meters to start encounter!", Toast.LENGTH_SHORT).show()
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (isWithinEncounterRange) VibrantAccentMint else Color(0xFF2D6A4F).copy(alpha = 0.6f)
+                                    )
+                                ) {
+                                    Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = if (isWithinEncounterRange) "Encounter!" else "Out of Range",
+                                        fontSize = 12.sp,
+                                        color = Color.White
+                                    )
+                                }
                             }
                         }
                     }
@@ -501,46 +601,61 @@ fun MapScreen(viewModel: NatureDexViewModel) {
     }
 }
 
-private fun escapeJsonString(s: String): String {
-    val sb = StringBuilder()
-    for (ch in s) {
-        when (ch) {
-            '\\' -> sb.append("\\\\")
-            '"' -> sb.append("\\\"")
-            '\n' -> sb.append("\\n")
-            '\r' -> sb.append("\\r")
-            '\t' -> sb.append("\\t")
-            '\b' -> sb.append("\\b")
-            '\u000C' -> sb.append("\\f")
-            else -> {
-                if (ch.code < 0x20) {
-                    sb.append(String.format("\\u%04x", ch.code))
-                } else {
-                    sb.append(ch)
-                }
-            }
-        }
+// Enable User Location Puck with Compass orientation
+private fun enableLocationComponent(context: Context, map: MapLibreMap, style: Style) {
+    try {
+        val locationComponent = map.locationComponent
+        val options = LocationComponentActivationOptions.builder(context, style)
+            .useDefaultLocationEngine(true)
+            .build()
+        locationComponent.activateLocationComponent(options)
+        locationComponent.isLocationComponentEnabled = true
+        locationComponent.cameraMode = CameraMode.NONE
+        locationComponent.renderMode = RenderMode.NORMAL
+    } catch (e: SecurityException) {
+        android.util.Log.e("NatureDexMap", "Location permission missing for location component", e)
+    } catch (e: Exception) {
+        android.util.Log.e("NatureDexMap", "Error activating location component", e)
     }
-    return sb.toString()
 }
 
-private fun buildCreaturesJson(creatures: List<CapturedCreature>): String {
-    val sb = java.lang.StringBuilder()
-    sb.append("[")
-    creatures.forEachIndexed { index, c ->
-        if (index > 0) sb.append(",")
-        val escapedName = escapeJsonString(c.name)
-        val escapedRarity = escapeJsonString(c.rarity)
-        sb.append("{")
-        sb.append("\"id\":${c.id},")
-        sb.append("\"name\":\"$escapedName\",")
-        sb.append("\"rarity\":\"$escapedRarity\",")
-        sb.append("\"lat\":${c.latitude},")
-        sb.append("\"lng\":${c.longitude}")
-        sb.append("}")
+// Generate clean high-resolution colored marker bitmaps
+private fun createMarkerBitmap(rarity: String, isHotspot: Boolean): Bitmap {
+    val size = 56
+    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+
+    val color = when (rarity) {
+        "Legendary" -> 0xFF9D4EDD.toInt()
+        "Rare" -> 0xFFFFB703.toInt()
+        "Uncommon" -> 0xFF457B9D.toInt()
+        else -> 0xFF52B788.toInt()
     }
-    sb.append("]")
-    return sb.toString()
+
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = color
+        style = Paint.Style.FILL
+    }
+
+    val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = 0xFFFFFFFF.toInt()
+        style = Paint.Style.STROKE
+        strokeWidth = 4f
+    }
+
+    val center = size / 2f
+    val radius = size / 2.8f
+
+    // Draw outer circle
+    canvas.drawCircle(center, center, radius, paint)
+    canvas.drawCircle(center, center, radius, borderPaint)
+
+    // Inner dot
+    val innerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = if (isHotspot) 0xFFFFFFFF.toInt() else 0xFF0F1E16.toInt()
+        style = Paint.Style.FILL
+    }
+    canvas.drawCircle(center, center, radius / 2.2f, innerPaint)
+
+    return bitmap
 }
-
-

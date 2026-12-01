@@ -15,9 +15,10 @@ import kotlinx.coroutines.launch
         WishlistCreature::class,
         InventoryTool::class,
         PlayerStats::class,
-        CompletedAchievement::class
+        CompletedAchievement::class,
+        CachedWildlifeSighting::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class NatureDexDatabase : RoomDatabase() {
@@ -35,6 +36,7 @@ abstract class NatureDexDatabase : RoomDatabase() {
                     NatureDexDatabase::class.java,
                     "naturedex_database"
                 )
+                .fallbackToDestructiveMigration()
                 .addCallback(object : RoomDatabase.Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)

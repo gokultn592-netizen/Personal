@@ -8,11 +8,16 @@ import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import com.example.ml.LiveOrganismTarget
+import com.example.ml.ObjectDetectionAnalyzer
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
@@ -90,6 +95,9 @@ fun CaptureScreen(viewModel: NatureDexViewModel) {
     val playerStats by viewModel.playerStats.collectAsState()
     val isArEnabled by viewModel.isArEnabled.collectAsState()
     val weather by viewModel.currentEnvironmentalWeather.collectAsState()
+
+    val haptic = LocalHapticFeedback.current
+    var liveTargets by remember { mutableStateOf<List<LiveOrganismTarget>>(emptyList()) }
 
     // Camera, Location, Storage setup variables
     var hasCameraPermission by remember {
@@ -235,7 +243,12 @@ fun CaptureScreen(viewModel: NatureDexViewModel) {
         ) {
             if (hasCameraPermission) {
                 // CAMERA ACTIVE STREAMS FEED
-                CameraPreviewLayout(imageCapture = imageCapture)
+                CameraPreviewLayout(
+                    imageCapture = imageCapture,
+                    onTargetsDetected = { targets ->
+                        liveTargets = targets
+                    }
+                )
                 WeatherParticlesOverlay(weather = weather)
             } else {
                 // CAMERA ACCESS DENIED STATE
@@ -287,6 +300,20 @@ fun CaptureScreen(viewModel: NatureDexViewModel) {
                 ScannerOverlay(isScanning = isScanningAPI, isArEnabled = isArEnabled, weather = weather)
             }
 
+            // 30 FPS Live Lock-on HUD (Edge AI targeting brackets)
+            if (currentScanned == null && !isScanningAPI && hasCameraPermission) {
+                LiveLockOnHUD(
+                    targets = liveTargets,
+                    viewWidth = viewWidth,
+                    viewHeight = viewHeight,
+                    onTargetTapped = { target ->
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        viewModel.updateLocation()
+                        captureImageAndScan(context, imageCapture, cameraExecutor, viewModel, target)
+                    }
+                )
+            }
+
             // Scanning Status Panel
             if (isScanningAPI) {
                 Box(
@@ -299,7 +326,7 @@ fun CaptureScreen(viewModel: NatureDexViewModel) {
                         CircularProgressIndicator(color = Color(0xFF52B788))
                         Spacer(modifier = Modifier.height(16.dp))
                         Text(
-                            "AUTO-ANALYZING FEED VIA GEMINI VISION...",
+                            "IDENTIFYING SPECIES ON-DEVICE (EDGE AI)...",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
@@ -311,21 +338,36 @@ fun CaptureScreen(viewModel: NatureDexViewModel) {
 
             // SCAN/CAPTURE CONTROLS DIRECT OVERLAY BOTTOM RIGHT
             if (currentScanned == null && !isScanningAPI && hasCameraPermission) {
+                val primaryTarget = liveTargets.firstOrNull { it.isPrimaryLock }
+                val hasLock = primaryTarget != null
                 Button(
                     onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         viewModel.updateLocation()
-                        captureImageAndScan(context, imageCapture, cameraExecutor, viewModel)
+                        captureImageAndScan(context, imageCapture, cameraExecutor, viewModel, primaryTarget)
                     },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(bottom = 20.dp)
                         .testTag("scan_camera_button"),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2D6A4F)),
-                    shape = RoundedCornerShape(24.dp)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (hasLock) Color(0xFF1B4332) else Color(0xFF2D6A4F)
+                    ),
+                    shape = RoundedCornerShape(24.dp),
+                    border = if (hasLock) androidx.compose.foundation.BorderStroke(2.dp, Color(0xFF52B788)) else null
                 ) {
-                    Icon(Icons.Default.Camera, contentDescription = "Scan")
+                    Icon(
+                        if (hasLock) Icons.Default.CenterFocusStrong else Icons.Default.Camera,
+                        contentDescription = "Scan",
+                        tint = if (hasLock) Color(0xFF52B788) else Color.White
+                    )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("SCAN SPECIES", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text(
+                        if (hasLock) "LOCK-ON CAPTURE" else "SCAN SPECIES",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        color = Color.White
+                    )
                 }
             }
 
@@ -1506,12 +1548,22 @@ fun WeatherParticlesOverlay(weather: String) {
     }
 }
 
-// --- BASIC CAMERA PREVIEW LAYOUT ---
+// --- 30 FPS CAMERA PREVIEW WITH EDGE AI LIVE TARGETING ---
 @Composable
-fun CameraPreviewLayout(imageCapture: ImageCapture) {
+fun CameraPreviewLayout(
+    imageCapture: ImageCapture,
+    onTargetsDetected: (List<LiveOrganismTarget>) -> Unit = {}
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val cameraProviderFuture = remember { ProcessCameraProvider.getInstance(context) }
+    val analyzerExecutor = remember { Executors.newSingleThreadExecutor() }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            analyzerExecutor.shutdown()
+        }
+    }
 
     AndroidView(
         factory = { ctx ->
@@ -1523,6 +1575,15 @@ fun CameraPreviewLayout(imageCapture: ImageCapture) {
                 val preview = Preview.Builder().build().also {
                     it.setSurfaceProvider(previewView.surfaceProvider)
                 }
+
+                // 30 FPS Stream Mode Edge AI Analyzer
+                val imageAnalysis = ImageAnalysis.Builder()
+                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    .build()
+                    .also {
+                        it.setAnalyzer(analyzerExecutor, ObjectDetectionAnalyzer(onTargetsDetected))
+                    }
+
                 val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
                 try {
                     cameraProvider.unbindAll()
@@ -1530,7 +1591,8 @@ fun CameraPreviewLayout(imageCapture: ImageCapture) {
                         lifecycleOwner,
                         cameraSelector,
                         preview,
-                        imageCapture
+                        imageCapture,
+                        imageAnalysis
                     )
                 } catch (e: Exception) {
                     e.printStackTrace()
@@ -1648,7 +1710,8 @@ fun captureImageAndScan(
     context: android.content.Context,
     imageCapture: ImageCapture,
     executor: java.util.concurrent.Executor,
-    viewModel: NatureDexViewModel
+    viewModel: NatureDexViewModel,
+    primaryTarget: LiveOrganismTarget? = null
 ) {
     android.util.Log.d("NatureDex", "captureImageAndScan: Called, taking picture...")
     imageCapture.takePicture(
@@ -1664,9 +1727,7 @@ fun captureImageAndScan(
                     }
                     android.util.Log.d("NatureDex", "captureImageAndScan: bitmap converted, width = ${bitmap.width}, height = ${bitmap.height}")
                     val localPath = saveBitmapToFile(context, bitmap)
-                    val base64 = bitmapToBase64(bitmap)
-                    android.util.Log.d("NatureDex", "captureImageAndScan: base64 generated, length = ${base64.length}")
-                    viewModel.scanImageWithGemini(base64, localPath)
+                    viewModel.classifyCapturedBitmap(bitmap, primaryTarget, localPath)
                 } catch (e: Exception) {
                     android.util.Log.e("NatureDex", "captureImageAndScan: Exception converting/saving image", e)
                     e.printStackTrace()

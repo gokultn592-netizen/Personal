@@ -57,3 +57,17 @@ data class CompletedAchievement(
     val description: String,
     val unlockedAt: Long
 )
+
+@Entity(tableName = "cached_wildlife_sightings")
+data class CachedWildlifeSighting(
+    @PrimaryKey val id: Long, // iNaturalist observation ID
+    val speciesName: String,
+    val scientificName: String,
+    val category: String, // Animals, Birds, Fish, Insects, Reptiles, Plants
+    val imageUrl: String,
+    val rarity: String, // Common, Uncommon, Rare, Legendary
+    val latitude: Double,
+    val longitude: Double,
+    val observedAt: Long,
+    val expiresAt: Long // Epoch timestamp when cache expires (TTL)
+)

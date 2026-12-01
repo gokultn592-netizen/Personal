@@ -16,6 +16,73 @@ class NatureDexRepository(private val dao: NatureDexDao) {
     val inventoryTools: Flow<List<InventoryTool>> = dao.getInventoryTools()
     val playerStats: Flow<PlayerStats?> = dao.getPlayerStats()
     val completedAchievements: Flow<List<CompletedAchievement>> = dao.getCompletedAchievements()
+    val cachedSightings: Flow<List<CachedWildlifeSighting>> = dao.getActiveCachedSightings()
+
+    suspend fun getNearbyWildlifeSightings(
+        lat: Double,
+        lng: Double,
+        radiusKm: Double = 5.0,
+        forceRefresh: Boolean = false
+    ): List<CachedWildlifeSighting> = withContext(Dispatchers.IO) {
+        dao.purgeExpiredSightings()
+        val cached = dao.getActiveCachedSightingsOnce()
+        if (!forceRefresh && cached.isNotEmpty()) {
+            return@withContext cached
+        }
+
+        try {
+            val response = INaturalistClient.service.getNearbyObservations(lat = lat, lng = lng, radiusKm = radiusKm, perPage = 30)
+            val now = System.currentTimeMillis()
+            val expiresAt = now + 2 * 60 * 60 * 1000L // 2 hours TTL
+            val sightings = response.results.mapNotNull { obs ->
+                val coords = obs.geojson?.coordinates
+                val obsLat = coords?.getOrNull(1) ?: obs.location?.split(",")?.firstOrNull()?.toDoubleOrNull()
+                val obsLng = coords?.getOrNull(0) ?: obs.location?.split(",")?.getOrNull(1)?.toDoubleOrNull()
+                if (obsLat == null || obsLng == null) return@mapNotNull null
+
+                val speciesName = obs.speciesGuess ?: obs.taxon?.preferredCommonName ?: obs.taxon?.name ?: "Wild Organism"
+                val scientificName = obs.taxon?.name ?: "Unknown species"
+                val category = when (obs.taxon?.iconicTaxonName) {
+                    "Aves" -> "Birds"
+                    "Mammalia" -> "Animals"
+                    "Actinopterygii" -> "Fish"
+                    "Insecta", "Arachnida" -> "Insects"
+                    "Reptilia", "Amphibia" -> "Reptiles"
+                    "Plantae" -> "Plants"
+                    else -> "Animals"
+                }
+                val photoUrl = normalizeImageUrl(obs.photos?.firstOrNull()?.url ?: obs.taxon?.defaultPhoto?.getDisplayUrl()) ?: ""
+
+                val rarity = when {
+                    obs.id % 11L == 0L -> "Legendary"
+                    obs.id % 5L == 0L -> "Rare"
+                    obs.id % 3L == 0L -> "Uncommon"
+                    else -> "Common"
+                }
+
+                CachedWildlifeSighting(
+                    id = obs.id,
+                    speciesName = speciesName,
+                    scientificName = scientificName,
+                    category = category,
+                    imageUrl = photoUrl,
+                    rarity = rarity,
+                    latitude = obsLat,
+                    longitude = obsLng,
+                    observedAt = now,
+                    expiresAt = expiresAt
+                )
+            }
+
+            if (sightings.isNotEmpty()) {
+                dao.insertCachedSightings(sightings)
+            }
+            sightings
+        } catch (e: Exception) {
+            Log.e("NatureDex", "Nearby observations fetch failed: ${e.message}")
+            cached
+        }
+    }
 
     // --- Captured Creatures ---
     suspend fun insertCaptured(creature: CapturedCreature) = dao.insertCaptured(creature)
@@ -189,8 +256,8 @@ class NatureDexRepository(private val dao: NatureDexDao) {
         category: String
     ): List<DefaultSpecies> {
         return results.mapIndexed { idx, t ->
-            val wikiImage = fetchWikipediaImage(t.name)
-            val rawImage = wikiImage ?: t.defaultPhoto?.getDisplayUrl()
+            val rawImage = t.defaultPhoto?.getDisplayUrl()?.takeIf { it.isNotBlank() }
+                ?: fetchWikipediaImage(t.name)
                 ?: "https://images.unsplash.com/photo-1472214222555-d40d5cca4987?w=500"
             val finalImage = normalizeImageUrl(rawImage)
                 ?: "https://images.unsplash.com/photo-1472214222555-d40d5cca4987?w=500"
