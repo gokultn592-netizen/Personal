@@ -347,14 +347,15 @@ fun IndexScreen(
                     ) {
                         items(displayedSpecies, key = { it.id }) { species ->
                             val isWishlisted = wishlist.any { it.speciesId == species.id }
-                            val isCapturedWith3D = capturedList.any {
-                                (it.speciesId == species.id || it.name.equals(species.name, ignoreCase = true)) &&
-                                    Model3DCacheManager.findVerifiedModelUrl(species.name, species.scientificName) != null
+                            val isCaptured = capturedList.any {
+                                it.speciesId == species.id ||
+                                    it.scientificName.equals(species.scientificName, ignoreCase = true) ||
+                                    it.name.equals(species.name, ignoreCase = true)
                             }
                             SpeciesItemCard(
                                 species = species,
                                 isWishlisted = isWishlisted,
-                                show3DBadge = isCapturedWith3D,
+                                showPixelBadge = isCaptured,
                                 imageHeight = metrics.cardImageHeight,
                                 onCardClick = { onSpeciesClick(species) },
                                 onWishlistToggle = { viewModel.toggleWishlist(species) }
@@ -371,7 +372,7 @@ fun IndexScreen(
 fun SpeciesItemCard(
     species: DefaultSpecies,
     isWishlisted: Boolean,
-    show3DBadge: Boolean = false,
+    showPixelBadge: Boolean = false,
     imageHeight: androidx.compose.ui.unit.Dp = 124.dp,
     onCardClick: () -> Unit,
     onWishlistToggle: () -> Unit
@@ -417,7 +418,7 @@ fun SpeciesItemCard(
                         modifier = Modifier.fillMaxSize()
                     )
 
-                    if (show3DBadge) {
+                    if (showPixelBadge) {
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopStart)
@@ -427,8 +428,8 @@ fun SpeciesItemCard(
                                 .padding(horizontal = 8.dp, vertical = 2.dp)
                         ) {
                             Text(
-                                text = "3D",
-                                fontSize = 10.sp,
+                                text = "PIXEL",
+                                fontSize = 9.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = Color(0xFF1B4332)
                             )
