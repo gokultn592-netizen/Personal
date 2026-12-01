@@ -87,7 +87,7 @@ fun SpeciesHeroMedia(
                 }
             }
 
-            // Minimal dot indicator (no instructional text)
+            // Minimal clickable dot indicator (no instructional text)
             Row(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -95,7 +95,7 @@ fun SpeciesHeroMedia(
                     .clip(RoundedCornerShape(12.dp))
                     .background(Color(0x66000000))
                     .padding(horizontal = 10.dp, vertical = 5.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 repeat(2) { index ->
@@ -105,6 +105,11 @@ fun SpeciesHeroMedia(
                             .size(if (selected) 8.dp else 6.dp)
                             .clip(CircleShape)
                             .background(if (selected) Color(0xFF52B788) else Color.White.copy(alpha = 0.45f))
+                            .clickable {
+                                coroutineScope.launch {
+                                    pagerState.animateScrollToPage(index)
+                                }
+                            }
                     )
                 }
             }

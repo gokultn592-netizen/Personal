@@ -37,7 +37,15 @@
 
 # --- NatureDex App Data Models & VM ---
 -keep class com.example.data.** { *; }
+-keep class com.example.ml.** { *; }
 -keep class com.example.ui.screens.LeaderboardEntry { *; }
+
+# --- Edge AI (TFLite & ML Kit), MapLibre & Sceneview ---
+-keep class org.tensorflow.lite.** { *; }
+-dontwarn org.tensorflow.lite.**
+-dontwarn com.google.mlkit.**
+-dontwarn org.maplibre.**
+-dontwarn io.github.sceneview.**
 
 # --- Security: Strip Debug and Verbose Logs in Release Builds ---
 -assumenosideeffects class android.util.Log {
