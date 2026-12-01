@@ -73,15 +73,15 @@ fun SpeciesHeroMedia(
                 modifier = Modifier.fillMaxSize()
             ) { page ->
                 if (page == 0) {
-                    SceneView3DContainer(
-                        modelFile = readyState.modelFile,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
                     AsyncImage(
                         model = imageUrl,
                         contentDescription = speciesName,
                         contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    SceneView3DContainer(
+                        modelFile = readyState.modelFile,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
