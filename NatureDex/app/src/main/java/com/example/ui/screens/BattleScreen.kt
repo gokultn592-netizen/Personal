@@ -715,7 +715,7 @@ private fun RetroTurnBattleArena(
                         showExactHp = false,
                         modifier = Modifier
                             .align(Alignment.TopStart)
-                            .widthIn(max = 215.dp)
+                            .widthIn(max = 195.dp)
                     )
                 }
 
@@ -725,16 +725,16 @@ private fun RetroTurnBattleArena(
                         contentAlignment = Alignment.BottomCenter,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(top = 26.dp, end = 8.dp)
+                            .padding(top = 24.dp, end = 6.dp)
                             .offset { IntOffset(aiOffsetX, 0) }
                     ) {
-                        GrassPad(modifier = Modifier.size(width = 136.dp, height = 42.dp))
+                        GrassPad(modifier = Modifier.size(width = 126.dp, height = 38.dp))
                         FighterSpriteBox(
                             fighter = aiActive,
                             sprite = spriteCache[aiActive.imageUrl],
                             modifier = Modifier
-                                .padding(bottom = 14.dp)
-                                .size(124.dp)
+                                .padding(bottom = 12.dp)
+                                .size(118.dp)
                         )
                     }
                 }
@@ -745,16 +745,16 @@ private fun RetroTurnBattleArena(
                         contentAlignment = Alignment.BottomCenter,
                         modifier = Modifier
                             .align(Alignment.BottomStart)
-                            .padding(start = 6.dp, bottom = 4.dp)
+                            .padding(start = 4.dp, bottom = 4.dp)
                             .offset { IntOffset(playerOffsetX, 0) }
                     ) {
-                        GrassPad(modifier = Modifier.size(width = 148.dp, height = 44.dp))
+                        GrassPad(modifier = Modifier.size(width = 128.dp, height = 38.dp))
                         FighterSpriteBox(
                             fighter = playerActive,
                             sprite = spriteCache[playerActive.imageUrl],
                             modifier = Modifier
-                                .padding(bottom = 14.dp)
-                                .size(134.dp)
+                                .padding(bottom = 12.dp)
+                                .size(116.dp)
                         )
                     }
                 }
@@ -767,7 +767,7 @@ private fun RetroTurnBattleArena(
                         showExactHp = true,
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .widthIn(max = 220.dp)
+                            .widthIn(max = 190.dp)
                     )
                 }
             }

@@ -75,13 +75,66 @@ object RetroPixelArtGenerator {
         val pixels = IntArray(safeSize * safeSize)
         small.getPixels(pixels, 0, safeSize, 0, 0, safeSize, safeSize)
 
-        val smoothed = applyBilateralFilter(pixels, safeSize, safeSize)
+        val cleaned = cleanCornerBackground(pixels, safeSize, safeSize)
+        val smoothed = applyBilateralFilter(cleaned, safeSize, safeSize)
         val boosted = boostSaturation(smoothed)
         val paletted = quantizeAdaptivePalette(boosted, ADAPTIVE_PALETTE_COLORS, iterations = 6)
 
         val out = Bitmap.createBitmap(safeSize, safeSize, Bitmap.Config.ARGB_8888)
         out.setPixels(paletted, 0, safeSize, 0, 0, safeSize, safeSize)
         return out
+    }
+
+    /**
+     * Flood-fills residual flat background strips from the 4 corners (e.g. dark wall/sky
+     * left behind on tight portrait crops) without eroding the subject.
+     */
+    private fun cleanCornerBackground(pixels: IntArray, width: Int, height: Int): IntArray {
+        val result = pixels.copyOf()
+        val visited = BooleanArray(pixels.size)
+        val queue = ArrayDeque<Int>()
+        val corners = listOf(0, width - 1, (height - 1) * width, height * width - 1)
+        val maxCleared = (pixels.size * 0.38f).toInt()
+        var cleared = 0
+
+        for (cornerIdx in corners) {
+            val c = result[cornerIdx]
+            if (((c ushr 24) and 0xFF) < 110) continue
+
+            val seedR = (c ushr 16) and 0xFF
+            val seedG = (c ushr 8) and 0xFF
+            val seedB = c and 0xFF
+
+            if (!visited[cornerIdx]) {
+                visited[cornerIdx] = true
+                queue.addLast(cornerIdx)
+            }
+
+            while (queue.isNotEmpty() && cleared < maxCleared) {
+                val idx = queue.removeFirst()
+                val px = result[idx]
+                val a = (px ushr 24) and 0xFF
+                if (a < 110) continue
+
+                val r = (px ushr 16) and 0xFF
+                val g = (px ushr 8) and 0xFF
+                val b = px and 0xFF
+                val distSq = (r - seedR) * (r - seedR) + (g - seedG) * (g - seedG) + (b - seedB) * (b - seedB)
+                if (distSq > 44 * 44) continue
+
+                result[idx] = 0x00000000
+                cleared++
+
+                val x = idx % width
+                val y = idx / width
+                if (x > 0 && !visited[idx - 1]) { visited[idx - 1] = true; queue.addLast(idx - 1) }
+                if (x < width - 1 && !visited[idx + 1]) { visited[idx + 1] = true; queue.addLast(idx + 1) }
+                if (y > 0 && !visited[idx - width]) { visited[idx - width] = true; queue.addLast(idx - width) }
+                if (y < height - 1 && !visited[idx + width]) { visited[idx + width] = true; queue.addLast(idx + width) }
+            }
+            queue.clear()
+        }
+        return result
     }
 
     /**
