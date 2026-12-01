@@ -61,6 +61,11 @@ fun ProfileScreen(viewModel: NatureDexViewModel) {
     val isArEnabled by viewModel.isArEnabled.collectAsState()
     val isBiometricLockEnabled by viewModel.isBiometricLockEnabled.collectAsState()
     val wishlist by viewModel.wishlist.collectAsState()
+    val coins by viewModel.coins.collectAsState()
+    val hasLuckyCharm by viewModel.hasLuckyCharm.collectAsState()
+    val battleBagCounts by viewModel.battleBagCounts.collectAsState()
+    val creatureBonusLevels by viewModel.creatureBonusLevels.collectAsState()
+    val evolvedSpeciesIds by viewModel.evolvedSpeciesIds.collectAsState()
     var isCollectionUnlocked by remember { mutableStateOf(false) }
 
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -791,7 +796,7 @@ fun ProfileScreen(viewModel: NatureDexViewModel) {
 
         // --- 4. SUB-TAB BAR CONTROLLER ---
         item {
-            val subTabs = listOf("Collection", "Achievements", "Leaderboard", "Favourites")
+            val subTabs = listOf("Collection", "Achievements", "Leaderboard", "Favourites", "Poké Mart")
             ScrollableTabRow(
                 selectedTabIndex = selectedSubTab,
                 containerColor = MaterialTheme.colorScheme.surface,
@@ -816,7 +821,7 @@ fun ProfileScreen(viewModel: NatureDexViewModel) {
         }
 
         // --- 5. DYNAMIC SUB-TAB ITEMS (SCROLLING TOGETHER) ---
-        if (!isGoogleSignedIn) {
+        if (!isGoogleSignedIn && selectedSubTab != 4) {
             item {
                 Box(
                     modifier = Modifier
@@ -1496,6 +1501,215 @@ fun ProfileScreen(viewModel: NatureDexViewModel) {
                                                 tint = Color.Red,
                                                 modifier = Modifier.size(18.dp)
                                             )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                4 -> {
+                    // --- SUB-TAB: POKÉ MART & EVOLUTION LAB ---
+                    item {
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp),
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFF152436)),
+                            border = androidx.compose.foundation.BorderStroke(1.5.dp, Color(0xFFF59E0B).copy(alpha = 0.55f))
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column {
+                                    Text(
+                                        text = "POKÉ MART WALLET",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFFF59E0B)
+                                    )
+                                    Text(
+                                        text = "$coins Coins",
+                                        fontSize = 22.sp,
+                                        fontWeight = FontWeight.Black,
+                                        color = Color.White
+                                    )
+                                    Text(
+                                        text = if (hasLuckyCharm) "Lucky Charm Active (1.5x EXP · 1.25x Coins)" else "Earn coins by winning AI Battles",
+                                        fontSize = 11.sp,
+                                        color = Color.White.copy(alpha = 0.72f)
+                                    )
+                                }
+                                Surface(
+                                    shape = CircleShape,
+                                    color = VibrantAccentMint.copy(alpha = 0.2f),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, VibrantAccentMint)
+                                ) {
+                                    Text(
+                                        text = "Stones: ${battleBagCounts["apex_stone"] ?: 0}",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = VibrantAccentMint,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                    }
+
+                    val marketItems = listOf(
+                        Triple("potion", "Field Potion · 60 Coins", "Restores 45 HP in Battle (Owned: ${battleBagCounts["potion"] ?: 0})") to 60,
+                        Triple("super_herb", "Super Herb · 140 Coins", "Restores 90 HP in Battle (Owned: ${battleBagCounts["super_herb"] ?: 0})") to 140,
+                        Triple("focus_berry", "Focus Berry · 120 Coins", "+25% Attack in Battle (Owned: ${battleBagCounts["focus_berry"] ?: 0})") to 120,
+                        Triple("apex_stone", "Apex Stone · 260 Coins", "Evolve any creature to Apex tier (Owned: ${battleBagCounts["apex_stone"] ?: 0})") to 260,
+                        Triple("ball_refill", "Capture Pack · 100 Coins", "+5 uses to all unlocked Capture Tools") to 100,
+                        Triple("lucky_charm", "Lucky Charm · 350 Coins", if (hasLuckyCharm) "OWNED · 1.5x EXP & +25% Coins" else "Permanent 1.5x Battle EXP & +25% Coins") to 350
+                    )
+
+                    items(marketItems.size) { idx ->
+                        val (meta, cost) = marketItems[idx]
+                        val (id, title, desc) = meta
+                        val alreadyOwned = (id == "lucky_charm" && hasLuckyCharm)
+                        val canAfford = coins >= cost && !alreadyOwned
+
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(title, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
+                                    Text(desc, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Button(
+                                    onClick = {
+                                        val ok = viewModel.buyMarketItem(id, cost)
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            if (ok) "Purchased $title!" else "Not enough Coins!",
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show()
+                                    },
+                                    enabled = canAfford,
+                                    colors = ButtonDefaults.buttonColors(containerColor = VibrantHeaderGreen),
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                ) {
+                                    Text(if (alreadyOwned) "Owned" else "Buy", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+
+                    if (capturedList.isNotEmpty()) {
+                        item {
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Text(
+                                text = "EVOLUTION LAB (USE APEX STONE)",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Black,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                            )
+                        }
+
+                        items(capturedList.size) { idx ->
+                            val creature = capturedList[idx]
+                            val isEvolved = evolvedSpeciesIds.contains(creature.speciesId)
+                            val bonusLvl = creatureBonusLevels[creature.speciesId] ?: 0
+                            val stones = battleBagCounts["apex_stone"] ?: 0
+
+                            Card(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = if (isEvolved) Color(0xFF142A22) else MaterialTheme.colorScheme.surface
+                                ),
+                                border = androidx.compose.foundation.BorderStroke(
+                                    1.dp,
+                                    if (isEvolved) VibrantAccentMint else MaterialTheme.colorScheme.outline
+                                )
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    AsyncImage(
+                                        model = creature.imageUrl,
+                                        contentDescription = creature.name,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = if (isEvolved) "Apex ${creature.name}" else creature.name,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp,
+                                            color = if (isEvolved) Color.White else MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = buildString {
+                                                append("Battle Bonus +$bonusLvl Lv")
+                                                if (isEvolved) append(" · +22% HP/ATK")
+                                            },
+                                            fontSize = 11.sp,
+                                            color = if (isEvolved) VibrantAccentMint else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    if (isEvolved) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = VibrantAccentMint.copy(alpha = 0.2f)
+                                        ) {
+                                            Text(
+                                                text = "APEX",
+                                                color = VibrantAccentMint,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Black,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                            )
+                                        }
+                                    } else {
+                                        Button(
+                                            onClick = {
+                                                val evolved = viewModel.evolveCreatureWithStone(creature.speciesId)
+                                                android.widget.Toast.makeText(
+                                                    context,
+                                                    if (evolved) "${creature.name} evolved to Apex ${creature.name}!" else "Buy an Apex Stone first!",
+                                                    android.widget.Toast.LENGTH_SHORT
+                                                ).show()
+                                            },
+                                            enabled = stones > 0,
+                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF59E0B)),
+                                            shape = RoundedCornerShape(10.dp),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                        ) {
+                                            Text("Evolve", color = Color(0xFF1E1404), fontSize = 11.sp, fontWeight = FontWeight.Black)
                                         }
                                     }
                                 }

@@ -769,6 +769,66 @@ class NatureDexViewModel(application: Application) : AndroidViewModel(applicatio
     val completedAchievements: StateFlow<List<CompletedAchievement>> = repository.completedAchievements
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    // --- Pokémon-style Coins, Poké Mart Bag, Evolution & Creature Levels ---
+    private val _coins = MutableStateFlow(prefs.getInt("player_coins", 300))
+    val coins: StateFlow<Int> = _coins.asStateFlow()
+
+    private val _hasLuckyCharm = MutableStateFlow(prefs.getBoolean("lucky_charm_owned", false))
+    val hasLuckyCharm: StateFlow<Boolean> = _hasLuckyCharm.asStateFlow()
+
+    private val _battleBagCounts = MutableStateFlow(loadBattleBagCounts())
+    val battleBagCounts: StateFlow<Map<String, Int>> = _battleBagCounts.asStateFlow()
+
+    private val _creatureBonusLevels = MutableStateFlow(loadCreatureBonusLevels())
+    val creatureBonusLevels: StateFlow<Map<Int, Int>> = _creatureBonusLevels.asStateFlow()
+
+    private val _evolvedSpeciesIds = MutableStateFlow(loadEvolvedSpeciesIds())
+    val evolvedSpeciesIds: StateFlow<Set<Int>> = _evolvedSpeciesIds.asStateFlow()
+
+    private fun loadBattleBagCounts(): Map<String, Int> = mapOf(
+        "potion" to prefs.getInt("bag_potion", 2),
+        "super_herb" to prefs.getInt("bag_super_herb", 1),
+        "focus_berry" to prefs.getInt("bag_focus_berry", 1),
+        "apex_stone" to prefs.getInt("bag_apex_stone", 0)
+    )
+
+    private fun saveBattleBagCounts(map: Map<String, Int>) {
+        prefs.edit()
+            .putInt("bag_potion", map["potion"] ?: 0)
+            .putInt("bag_super_herb", map["super_herb"] ?: 0)
+            .putInt("bag_focus_berry", map["focus_berry"] ?: 0)
+            .putInt("bag_apex_stone", map["apex_stone"] ?: 0)
+            .apply()
+        _battleBagCounts.value = map
+    }
+
+    private fun loadCreatureBonusLevels(): Map<Int, Int> {
+        val raw = prefs.getString("creature_bonus_levels", "") ?: ""
+        if (raw.isBlank()) return emptyMap()
+        return raw.split(",").mapNotNull { entry ->
+            val parts = entry.split(":")
+            val id = parts.getOrNull(0)?.toIntOrNull()
+            val lvl = parts.getOrNull(1)?.toIntOrNull()
+            if (id != null && lvl != null) id to lvl else null
+        }.toMap()
+    }
+
+    private fun saveCreatureBonusLevels(map: Map<Int, Int>) {
+        val encoded = map.entries.joinToString(",") { "${it.key}:${it.value}" }
+        prefs.edit().putString("creature_bonus_levels", encoded).apply()
+        _creatureBonusLevels.value = map
+    }
+
+    private fun loadEvolvedSpeciesIds(): Set<Int> {
+        val raw = prefs.getString("evolved_species_ids", "") ?: ""
+        return raw.split(",").mapNotNull { it.toIntOrNull() }.toSet()
+    }
+
+    private fun saveEvolvedSpeciesIds(set: Set<Int>) {
+        prefs.edit().putString("evolved_species_ids", set.joinToString(",")).apply()
+        _evolvedSpeciesIds.value = set
+    }
+
     // --- Index Screen Filters & Search ---
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -1511,6 +1571,90 @@ class NatureDexViewModel(application: Application) : AndroidViewModel(applicatio
                 }
             }
         }
+    }
+
+    /**
+     * Awards Trainer Prize Coins, Player EXP, and Creature Level-ups after a battle.
+     * Returns Pair(xpAwarded, coinsAwarded).
+     */
+    fun awardBattleRewards(
+        won: Boolean,
+        opponentMaxLevel: Int,
+        participatingSpeciesIds: List<Int>
+    ): Pair<Int, Int> {
+        val lucky = _hasLuckyCharm.value
+        val baseCoins = if (won) 70 + opponentMaxLevel * 3 else 20
+        val coinsEarned = if (lucky) (baseCoins * 1.25f).toInt() else baseCoins
+
+        val baseExp = if (won) ((1.5f * 42f * opponentMaxLevel) / 2.2f).toInt().coerceAtLeast(110) else 35
+        val expEarned = if (lucky) (baseExp * 1.5f).toInt() else baseExp
+
+        val nextCoins = _coins.value + coinsEarned
+        prefs.edit().putInt("player_coins", nextCoins).apply()
+        _coins.value = nextCoins
+
+        incrementExperience(expEarned)
+
+        if (won && participatingSpeciesIds.isNotEmpty()) {
+            val nextLevels = _creatureBonusLevels.value.toMutableMap()
+            participatingSpeciesIds.distinct().forEach { spId ->
+                val cur = nextLevels[spId] ?: 0
+                if (cur < 15) nextLevels[spId] = cur + 1
+            }
+            saveCreatureBonusLevels(nextLevels)
+        }
+        return expEarned to coinsEarned
+    }
+
+    fun consumeBattleBagItem(itemId: String) {
+        val current = _battleBagCounts.value.toMutableMap()
+        val count = current[itemId] ?: 0
+        if (count > 0) {
+            current[itemId] = count - 1
+            saveBattleBagCounts(current)
+        }
+    }
+
+    fun buyMarketItem(itemId: String, cost: Int): Boolean {
+        if (_coins.value < cost) return false
+        if (itemId == "lucky_charm" && _hasLuckyCharm.value) return false
+
+        val nextCoins = _coins.value - cost
+        prefs.edit().putInt("player_coins", nextCoins).apply()
+        _coins.value = nextCoins
+
+        when (itemId) {
+            "potion", "super_herb", "focus_berry", "apex_stone" -> {
+                val current = _battleBagCounts.value.toMutableMap()
+                current[itemId] = (current[itemId] ?: 0) + 1
+                saveBattleBagCounts(current)
+            }
+            "lucky_charm" -> {
+                prefs.edit().putBoolean("lucky_charm_owned", true).apply()
+                _hasLuckyCharm.value = true
+            }
+            "ball_refill" -> {
+                viewModelScope.launch {
+                    val tools = repository.inventoryTools.first()
+                    tools.filter { it.isUnlocked }.forEach { tool ->
+                        repository.updateTool(tool.copy(usesRemaining = tool.usesRemaining + 5))
+                    }
+                }
+            }
+        }
+        return true
+    }
+
+    fun evolveCreatureWithStone(speciesId: Int): Boolean {
+        val stones = _battleBagCounts.value["apex_stone"] ?: 0
+        if (stones <= 0 || _evolvedSpeciesIds.value.contains(speciesId)) return false
+
+        val currentBag = _battleBagCounts.value.toMutableMap()
+        currentBag["apex_stone"] = stones - 1
+        saveBattleBagCounts(currentBag)
+
+        saveEvolvedSpeciesIds(_evolvedSpeciesIds.value + speciesId)
+        return true
     }
 
     // --- Achievements Awarding ---

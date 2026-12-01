@@ -71,12 +71,20 @@ private val RetroInk = Color(0xFF1F242D)
 @Composable
 fun BattleScreen(viewModel: NatureDexViewModel) {
     val capturedList by viewModel.capturedList.collectAsState()
+    val bonusLevels by viewModel.creatureBonusLevels.collectAsState()
+    val evolvedIds by viewModel.evolvedSpeciesIds.collectAsState()
+    val battleBagCounts by viewModel.battleBagCounts.collectAsState()
     val context = LocalContext.current
 
-    val availableFighters = remember(capturedList) {
+    val availableFighters = remember(capturedList, bonusLevels, evolvedIds) {
         if (capturedList.isNotEmpty()) {
-            capturedList.map { BattleEngine.fromCapturedCreature(it) }
-                .sortedByDescending { it.level }
+            capturedList.map { creature ->
+                BattleEngine.fromCapturedCreature(
+                    creature = creature,
+                    bonusLevel = bonusLevels[creature.speciesId] ?: 0,
+                    isEvolved = evolvedIds.contains(creature.speciesId)
+                )
+            }.sortedByDescending { it.level }
         } else {
             BattleEngine.generateLoanerPlayerTeam()
         }
@@ -89,6 +97,7 @@ fun BattleScreen(viewModel: NatureDexViewModel) {
     var encounterSeed by remember { mutableIntStateOf(0) }
     var battleResultWon by remember { mutableStateOf<Boolean?>(null) }
     var xpAwarded by remember { mutableIntStateOf(0) }
+    var coinsAwarded by remember { mutableIntStateOf(0) }
 
     val playerSquad = remember(availableFighters, selectedIds) {
         val chosen = selectedIds.mapNotNull { id -> availableFighters.find { it.uid == id } }
@@ -142,16 +151,24 @@ fun BattleScreen(viewModel: NatureDexViewModel) {
                 playerInitialTeam = playerSquad,
                 aiTrainer = aiTrainer,
                 aiInitialTeam = initialAiTeam,
+                initialBagItems = BattleEngine.bagItemsFromCounts(battleBagCounts),
                 spriteCache = spriteCache,
                 isFinished = phase == BattlePhase.FINISHED,
                 battleResultWon = battleResultWon,
                 xpAwarded = xpAwarded,
+                coinsAwarded = coinsAwarded,
+                onConsumeBagItem = { itemId -> viewModel.consumeBattleBagItem(itemId) },
                 onBattleFinished = { won ->
                     if (phase != BattlePhase.FINISHED) {
                         battleResultWon = won
-                        val xp = if (won) 180 else 45
+                        val oppMaxLvl = initialAiTeam.maxOfOrNull { it.level } ?: 25
+                        val (xp, coins) = viewModel.awardBattleRewards(
+                            won = won,
+                            opponentMaxLevel = oppMaxLvl,
+                            participatingSpeciesIds = playerSquad.map { it.speciesId }
+                        )
                         xpAwarded = xp
-                        viewModel.incrementExperience(xp)
+                        coinsAwarded = coins
                         SoundEffectsManager.playSound(
                             context,
                             if (won) SoundEffectsManager.SoundType.SUCCESS
@@ -164,6 +181,7 @@ fun BattleScreen(viewModel: NatureDexViewModel) {
                     encounterSeed++
                     battleResultWon = null
                     xpAwarded = 0
+                    coinsAwarded = 0
                     phase = BattlePhase.FIGHTING
                 },
                 onBackToLobby = {
@@ -447,10 +465,13 @@ private fun RetroTurnBattleArena(
     playerInitialTeam: List<BattleFighter>,
     aiTrainer: AiTrainerProfile,
     aiInitialTeam: List<BattleFighter>,
+    initialBagItems: List<BattleBagItem>,
     spriteCache: Map<String, Bitmap?>,
     isFinished: Boolean,
     battleResultWon: Boolean?,
     xpAwarded: Int,
+    coinsAwarded: Int,
+    onConsumeBagItem: (String) -> Unit,
     onBattleFinished: (Boolean) -> Unit,
     onRematch: () -> Unit,
     onBackToLobby: () -> Unit
@@ -461,7 +482,7 @@ private fun RetroTurnBattleArena(
 
     var playerTeam by remember(playerInitialTeam) { mutableStateOf(playerInitialTeam) }
     var aiTeam by remember(aiInitialTeam) { mutableStateOf(aiInitialTeam) }
-    var bagItems by remember(playerInitialTeam) { mutableStateOf(BattleEngine.defaultBagItems()) }
+    var bagItems by remember(playerInitialTeam) { mutableStateOf(initialBagItems) }
 
     var playerIdx by remember(playerInitialTeam) { mutableIntStateOf(0) }
     var aiIdx by remember(aiInitialTeam) { mutableIntStateOf(0) }
@@ -646,6 +667,7 @@ private fun RetroTurnBattleArena(
 
         scope.launch {
             bagItems = bagItems.map { if (it.id == item.id) it.copy(remaining = it.remaining - 1) else it }
+            onConsumeBagItem(item.id)
             val pCur = playerTeam[playerIdx]
             if (item.healAmount > 0) {
                 playerTeam = playerTeam.toMutableList().also {
@@ -724,22 +746,22 @@ private fun RetroTurnBattleArena(
                         )
                     }
 
-                    // Top-Right: Enemy Sprite on Grass Pad
+                    // Top-Right: Enemy Sprite on Grass Pad (positioned inside upper field)
                     if (aiActive != null) {
                         Box(
                             contentAlignment = Alignment.BottomCenter,
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
-                                .padding(top = 28.dp, end = 6.dp)
+                                .padding(top = 48.dp, end = 10.dp)
                                 .offset { IntOffset(aiOffsetX, 0) }
                         ) {
-                            GrassPad(modifier = Modifier.size(width = 132.dp, height = 40.dp))
+                            GrassPad(modifier = Modifier.size(width = 132.dp, height = 38.dp))
                             FighterSpriteBox(
                                 fighter = aiActive,
                                 sprite = spriteCache[aiActive.imageUrl],
                                 modifier = Modifier
                                     .padding(bottom = 12.dp)
-                                    .size(118.dp)
+                                    .size(112.dp)
                             )
                         }
                     }
@@ -1121,19 +1143,35 @@ private fun RetroTurnBattleArena(
                             textAlign = TextAlign.Center
                         )
                         Spacer(modifier = Modifier.height(12.dp))
-                        Surface(
-                            shape = CircleShape,
-                            color = Color(0xFFDCFCE7),
-                            border = BorderStroke(1.5.dp, Color(0xFF16A34A))
-                        ) {
-                            Text(
-                                text = "+$xpAwarded XP EARNED",
-                                color = Color(0xFF15803D),
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Black,
-                                fontSize = 12.sp,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
-                            )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Color(0xFFDCFCE7),
+                                border = BorderStroke(1.5.dp, Color(0xFF16A34A))
+                            ) {
+                                Text(
+                                    text = "+$xpAwarded XP",
+                                    color = Color(0xFF15803D),
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                                )
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = Color(0xFFFEF3C7),
+                                border = BorderStroke(1.5.dp, Color(0xFFD97706))
+                            ) {
+                                Text(
+                                    text = "+$coinsAwarded COINS",
+                                    color = Color(0xFFB45309),
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                                )
+                            }
                         }
                         Spacer(modifier = Modifier.height(16.dp))
                         Row(
@@ -1396,7 +1434,7 @@ private fun RetroBattlefieldBackdrop(modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        val horizonY = h * 0.42f
+        val horizonY = h * 0.34f
 
         // Crisp 16-bit sky bands
         val skyColors = listOf(

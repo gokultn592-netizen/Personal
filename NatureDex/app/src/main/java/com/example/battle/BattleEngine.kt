@@ -100,10 +100,10 @@ data class DamageResult(
 
 object BattleEngine {
 
-    fun defaultBagItems(): List<BattleBagItem> = listOf(
-        BattleBagItem("potion", "Field Potion", "Restores 45 HP", healAmount = 45, attackBoost = 0f, remaining = 2),
-        BattleBagItem("super_herb", "Super Herb", "Restores 90 HP", healAmount = 90, attackBoost = 0f, remaining = 1),
-        BattleBagItem("focus_berry", "Focus Berry", "+25% Attack", healAmount = 0, attackBoost = 0.25f, remaining = 1)
+    fun bagItemsFromCounts(counts: Map<String, Int>): List<BattleBagItem> = listOf(
+        BattleBagItem("potion", "Field Potion", "Restores 45 HP", healAmount = 45, attackBoost = 0f, remaining = counts["potion"] ?: 0),
+        BattleBagItem("super_herb", "Super Herb", "Restores 90 HP", healAmount = 90, attackBoost = 0f, remaining = counts["super_herb"] ?: 0),
+        BattleBagItem("focus_berry", "Focus Berry", "+25% Attack", healAmount = 0, attackBoost = 0.25f, remaining = counts["focus_berry"] ?: 0)
     )
 
     fun typeMultiplier(attacker: BattleType, defender: BattleType): Float {
@@ -176,7 +176,11 @@ object BattleEngine {
         )
     }
 
-    fun fromCapturedCreature(creature: CapturedCreature): BattleFighter {
+    fun fromCapturedCreature(
+        creature: CapturedCreature,
+        bonusLevel: Int = 0,
+        isEvolved: Boolean = false
+    ): BattleFighter {
         val cleanSpriteUrl = resolveCleanSpriteUrl(creature)
         return buildFighter(
             uid = "player_${creature.id}_${creature.speciesId}",
@@ -186,7 +190,9 @@ object BattleEngine {
             category = creature.category,
             imageUrl = cleanSpriteUrl,
             rarity = creature.rarity,
-            threatLevel = creature.threatLevel
+            threatLevel = creature.threatLevel,
+            bonusLevel = bonusLevel,
+            isEvolved = isEvolved
         )
     }
 
@@ -215,7 +221,9 @@ object BattleEngine {
         imageUrl: String,
         rarity: String,
         threatLevel: String,
-        powerScale: Float = 1.0f
+        powerScale: Float = 1.0f,
+        bonusLevel: Int = 0,
+        isEvolved: Boolean = false
     ): BattleFighter {
         val type = BattleType.fromCategory(category)
         val seed = abs(speciesId * 31 + name.hashCode())
@@ -226,7 +234,7 @@ object BattleEngine {
             "uncommon" -> 24
             else -> 18
         }
-        val level = (rarityLevel + (seed % 7)).coerceIn(15, 48)
+        val level = (rarityLevel + (seed % 7) + bonusLevel + if (isEvolved) 3 else 0).coerceIn(15, 65)
 
         val rarityMult = when (rarity.lowercase()) {
             "legendary" -> 1.38f
@@ -241,16 +249,20 @@ object BattleEngine {
             "low" -> 0.96f
             else -> 0.88f
         }
+        val evoAtkHpMult = if (isEvolved) 1.22f else 1.0f
+        val evoSpdMult = if (isEvolved) 1.15f else 1.0f
+        val levelScale = 1.0f + (bonusLevel * 0.02f)
 
-        val atk = ((18 + (seed % 8)) * rarityMult * threatMult * powerScale).roundToInt().coerceIn(14, 48)
-        val def = ((16 + ((seed / 7) % 8)) * rarityMult * powerScale).roundToInt().coerceIn(12, 42)
-        val spd = ((16 + ((seed / 11) % 12)) * rarityMult * powerScale).roundToInt().coerceIn(12, 48)
-        val maxHp = ((105 + ((seed / 13) % 30)) * rarityMult * powerScale).roundToInt().coerceIn(90, 210)
+        val atk = ((18 + (seed % 8)) * rarityMult * threatMult * powerScale * evoAtkHpMult * levelScale).roundToInt().coerceIn(14, 62)
+        val def = ((16 + ((seed / 7) % 8)) * rarityMult * powerScale * evoAtkHpMult * levelScale).roundToInt().coerceIn(12, 54)
+        val spd = ((16 + ((seed / 11) % 12)) * rarityMult * powerScale * evoSpdMult * levelScale).roundToInt().coerceIn(12, 60)
+        val maxHp = ((105 + ((seed / 13) % 30)) * rarityMult * powerScale * evoAtkHpMult * levelScale).roundToInt().coerceIn(90, 260)
+        val displayName = if (isEvolved && !name.startsWith("Apex ", ignoreCase = true)) "Apex $name" else name
 
         return BattleFighter(
             uid = uid,
             speciesId = speciesId,
-            name = name,
+            name = displayName,
             scientificName = scientificName,
             category = category,
             imageUrl = imageUrl,
@@ -263,7 +275,7 @@ object BattleEngine {
             attack = atk,
             defense = def,
             speed = spd,
-            moves = buildFourMoves(type, name, seed)
+            moves = buildFourMoves(type, displayName, seed)
         )
     }
 
