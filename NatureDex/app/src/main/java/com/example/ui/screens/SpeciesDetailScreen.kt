@@ -37,10 +37,14 @@ fun SpeciesDetailScreen(
     val wishlist by viewModel.wishlist.collectAsState()
     val capturedList by viewModel.capturedList.collectAsState()
     val isWishlisted = wishlist.any { it.speciesId == species.id }
-    val isCaptured = capturedList.any {
-        it.speciesId == species.id ||
-            it.scientificName.equals(species.scientificName, ignoreCase = true) ||
-            it.name.equals(species.name, ignoreCase = true)
+    val isCaptured = capturedList.any { cap ->
+        val capSci = cap.scientificName.trim().lowercase()
+        val spSci = species.scientificName.trim().lowercase()
+        val capName = cap.name.trim().lowercase()
+        val spName = species.name.trim().lowercase()
+        cap.speciesId == species.id ||
+            (capSci.isNotEmpty() && (capSci == spSci || spSci.startsWith(capSci) || capSci.startsWith(spSci))) ||
+            (capName.length >= 3 && (capName == spName || spName.contains(capName) || capName.contains(spName)))
     }
     val scrollState = rememberScrollState()
 

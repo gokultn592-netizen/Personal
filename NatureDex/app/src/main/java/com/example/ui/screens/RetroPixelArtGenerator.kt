@@ -4,7 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.BitmapDrawable
-import coil.ImageLoader
+import coil.Coil
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import kotlinx.coroutines.Dispatchers
@@ -25,7 +25,7 @@ object RetroPixelArtGenerator {
      */
     suspend fun generatePixelSprite(context: Context, imageModel: Any): Bitmap? = withContext(Dispatchers.Default) {
         try {
-            val loader = ImageLoader(context)
+            val loader = Coil.imageLoader(context)
             val request = ImageRequest.Builder(context)
                 .data(imageModel)
                 .allowHardware(false)
