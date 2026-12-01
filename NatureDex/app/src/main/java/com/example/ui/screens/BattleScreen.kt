@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,8 +15,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -700,108 +703,118 @@ private fun RetroTurnBattleArena(
                 modifier = Modifier
                     .weight(0.56f)
                     .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(Color(0xFFCDEBD8), Color(0xFFE9F5DC), Color(0xFFD5E8BA))
-                        )
-                    )
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
-                // Top-Left: Enemy Status Card (No exact enemy HP numbers, authentic Gen 1-3!)
-                if (aiActive != null) {
-                    RetroStatusBox(
-                        fighter = aiActive,
-                        team = aiTeam,
-                        showExactHp = false,
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .widthIn(max = 195.dp)
-                    )
-                }
+                // Retro 16-bit Sky + Horizon + Striped Grass Field
+                RetroBattlefieldBackdrop(modifier = Modifier.fillMaxSize())
 
-                // Top-Right: Enemy Sprite on Grass Pad
-                if (aiActive != null) {
-                    Box(
-                        contentAlignment = Alignment.BottomCenter,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 24.dp, end = 6.dp)
-                            .offset { IntOffset(aiOffsetX, 0) }
-                    ) {
-                        GrassPad(modifier = Modifier.size(width = 126.dp, height = 38.dp))
-                        FighterSpriteBox(
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                ) {
+                    // Top-Left: Enemy Status Card (No exact enemy HP numbers, authentic Gen 1-3!)
+                    if (aiActive != null) {
+                        RetroStatusBox(
                             fighter = aiActive,
-                            sprite = spriteCache[aiActive.imageUrl],
+                            team = aiTeam,
+                            showExactHp = false,
                             modifier = Modifier
-                                .padding(bottom = 12.dp)
-                                .size(118.dp)
+                                .align(Alignment.TopStart)
+                                .widthIn(max = 195.dp)
                         )
                     }
-                }
 
-                // Bottom-Left: Player Sprite on Grass Pad
-                if (playerActive != null) {
-                    Box(
-                        contentAlignment = Alignment.BottomCenter,
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(start = 4.dp, bottom = 4.dp)
-                            .offset { IntOffset(playerOffsetX, 0) }
-                    ) {
-                        GrassPad(modifier = Modifier.size(width = 128.dp, height = 38.dp))
-                        FighterSpriteBox(
+                    // Top-Right: Enemy Sprite on Grass Pad
+                    if (aiActive != null) {
+                        Box(
+                            contentAlignment = Alignment.BottomCenter,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 28.dp, end = 6.dp)
+                                .offset { IntOffset(aiOffsetX, 0) }
+                        ) {
+                            GrassPad(modifier = Modifier.size(width = 132.dp, height = 40.dp))
+                            FighterSpriteBox(
+                                fighter = aiActive,
+                                sprite = spriteCache[aiActive.imageUrl],
+                                modifier = Modifier
+                                    .padding(bottom = 12.dp)
+                                    .size(118.dp)
+                            )
+                        }
+                    }
+
+                    // Bottom-Left: Player Sprite on Grass Pad
+                    if (playerActive != null) {
+                        Box(
+                            contentAlignment = Alignment.BottomCenter,
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(start = 4.dp, bottom = 4.dp)
+                                .offset { IntOffset(playerOffsetX, 0) }
+                        ) {
+                            GrassPad(modifier = Modifier.size(width = 134.dp, height = 40.dp))
+                            FighterSpriteBox(
+                                fighter = playerActive,
+                                sprite = spriteCache[playerActive.imageUrl],
+                                modifier = Modifier
+                                    .padding(bottom = 12.dp)
+                                    .size(116.dp)
+                            )
+                        }
+                    }
+
+                    // Bottom-Right: Player Status Card (Exact HP + EXP bar!)
+                    if (playerActive != null) {
+                        RetroStatusBox(
                             fighter = playerActive,
-                            sprite = spriteCache[playerActive.imageUrl],
+                            team = playerTeam,
+                            showExactHp = true,
                             modifier = Modifier
-                                .padding(bottom = 12.dp)
-                                .size(116.dp)
+                                .align(Alignment.BottomEnd)
+                                .widthIn(max = 190.dp)
                         )
                     }
-                }
-
-                // Bottom-Right: Player Status Card (Exact HP + EXP bar!)
-                if (playerActive != null) {
-                    RetroStatusBox(
-                        fighter = playerActive,
-                        team = playerTeam,
-                        showExactHp = true,
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .widthIn(max = 190.dp)
-                    )
                 }
             }
 
-            // --- BOTTOM ~44%: CLASSIC FRAMED DIALOG & 2x2 COMMAND MENU ---
+            // --- BOTTOM ~44%: CLASSIC GBA TEAL-FRAMED DIALOG & 2x2 COMMAND MENU ---
             Column(
                 modifier = Modifier
                     .weight(0.44f)
                     .fillMaxWidth()
-                    .background(Color(0xFF202A38))
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .background(Color(0xFF283444))
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
             ) {
-                // Framed Dialog Box
+                // GBA-style Teal/White Double-Framed Dialog Box
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = RetroCream,
-                    border = BorderStroke(3.dp, RetroBorder),
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0xFF2B6B7C),
+                    border = BorderStroke(3.dp, Color(0xFF18222E)),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 56.dp)
+                        .heightIn(min = 58.dp)
                 ) {
-                    Box(
-                        contentAlignment = Alignment.CenterStart,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                    Surface(
+                        shape = RoundedCornerShape(7.dp),
+                        color = Color(0xFF29566B),
+                        border = BorderStroke(2.dp, Color(0xFFE8EEF2)),
+                        modifier = Modifier.padding(4.dp)
                     ) {
-                        Text(
-                            text = battleLog,
-                            color = RetroInk,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Box(
+                            contentAlignment = Alignment.CenterStart,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                        ) {
+                            Text(
+                                text = battleLog,
+                                color = Color.White,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
 
@@ -1264,19 +1277,29 @@ private fun RetroStatusBox(
 
             if (showExactHp) {
                 Spacer(modifier = Modifier.height(3.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFFCBD5E1))
-                ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "EXP",
+                        color = Color(0xFF0284C7),
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 8.sp
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(0.65f)
-                            .fillMaxHeight()
-                            .background(Color(0xFF38BDF8))
-                    )
+                            .weight(1f)
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF334155))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.68f)
+                                .fillMaxHeight()
+                                .background(Color(0xFF38BDF8))
+                        )
+                    }
                 }
             }
         }
@@ -1291,7 +1314,7 @@ private fun RetroActionTile(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(8.dp),
         color = Color.White,
         border = BorderStroke(2.dp, RetroBorder),
         modifier = modifier.clickable { onClick() }
@@ -1301,13 +1324,14 @@ private fun RetroActionTile(
             horizontalArrangement = Arrangement.Center,
             modifier = Modifier.fillMaxSize()
         ) {
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(accent)
+            Text(
+                text = "▶",
+                color = accent,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Black,
+                fontSize = 13.sp
             )
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = label,
                 color = RetroInk,
@@ -1368,18 +1392,81 @@ private fun RetroMoveButton(
 }
 
 @Composable
-private fun GrassPad(modifier: Modifier = Modifier) {
-    val ovalShape = remember {
-        GenericShape { size, _ ->
-            addOval(androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height))
+private fun RetroBattlefieldBackdrop(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val horizonY = h * 0.42f
+
+        // Crisp 16-bit sky bands
+        val skyColors = listOf(
+            Color(0xFF9CD8F8),
+            Color(0xFFB4E4FA),
+            Color(0xFFCCEEFB),
+            Color(0xFFE2F5FC)
+        )
+        val skyBandH = horizonY / skyColors.size
+        skyColors.forEachIndexed { idx, col ->
+            drawRect(
+                color = col,
+                topLeft = Offset(0f, idx * skyBandH),
+                size = Size(w, skyBandH + 1f)
+            )
+        }
+
+        // Distant pixel treeline silhouette along the horizon
+        val treePath = Path().apply {
+            moveTo(0f, horizonY)
+            var x = 0f
+            val step = w / 16f
+            var up = true
+            while (x <= w + step) {
+                val peakY = if (up) horizonY - h * 0.055f else horizonY - h * 0.022f
+                lineTo(x, peakY)
+                x += step
+                up = !up
+            }
+            lineTo(w, horizonY)
+            close()
+        }
+        drawPath(treePath, color = Color(0xFF7BB874))
+
+        // Striped GBA grass field below horizon
+        val fieldH = h - horizonY
+        val stripeCount = 7
+        val stripeH = fieldH / stripeCount
+        for (i in 0 until stripeCount) {
+            drawRect(
+                color = if (i % 2 == 0) Color(0xFFC8E89E) else Color(0xFFB8DC8C),
+                topLeft = Offset(0f, horizonY + i * stripeH),
+                size = Size(w, stripeH + 1f)
+            )
         }
     }
-    Box(
-        modifier = modifier
-            .clip(ovalShape)
-            .background(Color(0xFFA7D489))
-            .border(2.dp, Color(0xFF79A85B), ovalShape)
-    )
+}
+
+@Composable
+private fun GrassPad(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        // Outer shadow rim
+        drawOval(
+            color = Color(0xFF6B9E4E),
+            topLeft = Offset(0f, size.height * 0.08f),
+            size = Size(size.width, size.height * 0.92f)
+        )
+        // Main turf oval
+        drawOval(
+            color = Color(0xFF9ED478),
+            topLeft = Offset(size.width * 0.03f, 0f),
+            size = Size(size.width * 0.94f, size.height * 0.86f)
+        )
+        // Inner bright highlight ring
+        drawOval(
+            color = Color(0xFFB8E694),
+            topLeft = Offset(size.width * 0.14f, size.height * 0.12f),
+            size = Size(size.width * 0.72f, size.height * 0.56f)
+        )
+    }
 }
 
 @Composable
