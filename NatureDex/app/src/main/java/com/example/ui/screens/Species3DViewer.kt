@@ -122,61 +122,18 @@ private fun RetroPixelSpriteStage(
     speciesName: String,
     modifier: Modifier = Modifier
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "sprite_bob")
-    val bobOffset by infiniteTransition.animateFloat(
-        initialValue = -5f,
-        targetValue = 5f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(900, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "bob_y"
-    )
-
     val imageBitmap = remember(pixelBitmap) { pixelBitmap.asImageBitmap() }
 
     Box(
-        modifier = modifier.background(
-            Brush.verticalGradient(
-                colors = listOf(Color(0xFF132A1F), Color(0xFF0A1810))
-            )
-        ),
+        modifier = modifier.background(Color(0xFF0A1810)),
         contentAlignment = Alignment.Center
     ) {
-        // Subtle retro Pokedex pixel grid
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val step = 28.dp.toPx()
-            val lineColor = Color(0xFF52B788).copy(alpha = 0.08f)
-            var x = 0f
-            while (x < size.width) {
-                drawLine(lineColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
-                x += step
-            }
-            var y = 0f
-            while (y < size.height) {
-                drawLine(lineColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
-                y += step
-            }
-
-            // Soft ground shadow under sprite
-            drawOval(
-                color = Color.Black.copy(alpha = 0.45f),
-                topLeft = Offset(size.width / 2f - 78.dp.toPx(), size.height / 2f + 76.dp.toPx()),
-                size = androidx.compose.ui.geometry.Size(156.dp.toPx(), 24.dp.toPx())
-            )
-        }
-
-        // Crisp nearest-neighbor pixel sprite with idle breathing bob
         Image(
             bitmap = imageBitmap,
-            contentDescription = "$speciesName Pixel Sprite",
+            contentDescription = "$speciesName Pixel Art",
             filterQuality = FilterQuality.None,
             contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .size(200.dp)
-                .offset(y = bobOffset.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .border(3.dp, Color(0xFF52B788).copy(alpha = 0.65f), RoundedCornerShape(20.dp))
+            modifier = Modifier.fillMaxSize()
         )
     }
 }

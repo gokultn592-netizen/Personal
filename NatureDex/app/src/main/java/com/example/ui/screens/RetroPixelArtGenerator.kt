@@ -94,18 +94,15 @@ object RetroPixelArtGenerator {
      */
     fun quantizeGbaSpritePixels(pixels: IntArray, width: Int, height: Int): IntArray {
         val celPixels = IntArray(pixels.size)
-        val opaque = BooleanArray(pixels.size)
 
-        // Pass 1: Clean cel-shading + natural saturation pop
+        // Clean cel-shading + natural saturation pop (no artificial borders)
         for (i in pixels.indices) {
             val px = pixels[i]
             val a = (px ushr 24) and 0xFF
             if (a < 110) {
                 celPixels[i] = 0
-                opaque[i] = false
                 continue
             }
-            opaque[i] = true
 
             val r = (px ushr 16) and 0xFF
             val g = (px ushr 8) and 0xFF
@@ -123,26 +120,7 @@ object RetroPixelArtGenerator {
             celPixels[i] = (0xFF shl 24) or (qr shl 16) or (qg shl 8) or qb
         }
 
-        // Pass 2: Outer silhouette outline ONLY (when bordering transparent background)
-        val out = celPixels.copyOf()
-        val outlineColor = (0xFF shl 24) or (0x18 shl 16) or (0x18 shl 8) or 0x24
-        for (y in 0 until height) {
-            for (x in 0 until width) {
-                val idx = y * width + x
-                if (!opaque[idx]) continue
-
-                val bordersTransparent =
-                    (x > 0 && !opaque[idx - 1]) ||
-                        (x < width - 1 && !opaque[idx + 1]) ||
-                        (y > 0 && !opaque[idx - width]) ||
-                        (y < height - 1 && !opaque[idx + width])
-
-                if (bordersTransparent) {
-                    out[idx] = outlineColor
-                }
-            }
-        }
-        return out
+        return celPixels
     }
 
     /**
