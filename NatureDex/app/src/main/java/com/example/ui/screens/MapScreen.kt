@@ -162,8 +162,8 @@ fun MapScreen(
         MapView(context).apply {
             getMapAsync { map ->
                 maplibreMapRef = map
-                // High-performance OpenFreeMap Dark Vector Tile Style (100% Free & Fast)
-                map.setStyle(Style.Builder().fromUri("https://tiles.openfreemap.org/styles/dark")) { style ->
+                // High-performance OpenFreeMap Liberty Vector Tile Style (colorful + 3D buildings, 100% Free)
+                map.setStyle(Style.Builder().fromUri("https://tiles.openfreemap.org/styles/liberty")) { style ->
                     isMapStyleLoaded = true
                     enableLocationComponent(context, map, style)
                 }
@@ -246,8 +246,8 @@ fun MapScreen(
                 CameraUpdateFactory.newCameraPosition(
                     CameraPosition.Builder()
                         .target(LatLng(loc.latitude, loc.longitude))
-                        .zoom(14.5)
-                        .tilt(25.0) // 3D perspective tilt like Pokémon GO!
+                        .zoom(15.2)
+                        .tilt(45.0) // 3D perspective tilt showing 3D buildings like Pokémon GO!
                         .build()
                 ),
                 1200
@@ -258,7 +258,7 @@ fun MapScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0F1E16))
+            .background(Color(0xFFE8F0E4))
     ) {
         // --- 1. FULL-BLEED HARDWARE-ACCELERATED MAPLIBRE 3D MAP ---
         AndroidView(
@@ -356,8 +356,8 @@ fun MapScreen(
                                 CameraUpdateFactory.newCameraPosition(
                                     CameraPosition.Builder()
                                         .target(LatLng(loc.latitude, loc.longitude))
-                                        .zoom(15.5)
-                                        .tilt(30.0)
+                                        .zoom(15.8)
+                                        .tilt(45.0)
                                         .build()
                                 ),
                                 1000
