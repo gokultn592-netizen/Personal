@@ -1,0 +1,8 @@
+{
+  "appId": "com.branchflow.mindmap",
+  "appName": "BranchFlow",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  }
+}
