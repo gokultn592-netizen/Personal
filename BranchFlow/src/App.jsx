@@ -9,8 +9,6 @@ import {
   Network,
   Sun,
   Moon,
-  Cloud,
-  CloudOff,
   Download,
   Upload,
   X,
@@ -375,18 +373,6 @@ export default function App() {
         </div>
 
         <div className="topbar-right">
-          <button
-            type="button"
-            className={`sync-pill mode-${syncStatus.mode}`}
-            onClick={() => setSyncModalOpen(true)}
-            title="Sync & profile settings"
-          >
-            {syncStatus.mode === 'live' ? <Cloud size={14} /> : <CloudOff size={14} />}
-            <span className="sync-pill-text">
-              {syncStatus.mode === 'live' ? 'Live' : 'Local'}
-            </span>
-          </button>
-
           <button
             type="button"
             className="icon-btn"
