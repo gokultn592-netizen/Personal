@@ -2,24 +2,44 @@ import React, { useEffect, useRef, useState } from 'react';
 import { IndentIncrease, IndentDecrease, Info } from 'lucide-react';
 import { treeToOutline, outlineToTree } from '../utils/tree';
 
-export default function OutlineEditor({ root, onChangeTree, nodeCount, depth }) {
+export default function OutlineEditor({ mapId, root, onChangeTree, nodeCount, depth }) {
   const [text, setText] = useState(() => treeToOutline(root));
-  const isLocalTypingRef = useRef(false);
+  const lastLocalEditAtRef = useRef(0);
+  const lastMapIdRef = useRef(mapId);
+  const isFocusedRef = useRef(false);
   const textareaRef = useRef(null);
 
-  // Sync incoming tree changes (from canvas edits or Firebase) into textarea
+  // Sync incoming tree changes (from canvas edits or remote Supabase updates) into textarea
   useEffect(() => {
-    if (isLocalTypingRef.current) {
-      isLocalTypingRef.current = false;
+    const serialized = treeToOutline(root);
+
+    // Always replace text immediately when switching to a different mind map
+    if (lastMapIdRef.current !== mapId) {
+      lastMapIdRef.current = mapId;
+      lastLocalEditAtRef.current = 0;
+      setText(serialized);
       return;
     }
-    const serialized = treeToOutline(root);
+
+    // Never hijack the textarea or jump the cursor while the user is actively typing
+    const msSinceLocalEdit = Date.now() - lastLocalEditAtRef.current;
+    if (isFocusedRef.current && msSinceLocalEdit < 1500) {
+      return;
+    }
+
+    // Skip update if the parsed structure already matches what's in the textarea
+    // (preserves blank lines, trailing spaces, and cursor position!)
+    const currentParsed = treeToOutline(outlineToTree(text, root));
+    if (currentParsed === serialized) {
+      return;
+    }
+
     setText(serialized);
-  }, [root]);
+  }, [mapId, root]);
 
   const emitChange = (nextText) => {
     setText(nextText);
-    isLocalTypingRef.current = true;
+    lastLocalEditAtRef.current = Date.now();
     const nextRoot = outlineToTree(nextText, root);
     onChangeTree(nextRoot);
   };
@@ -140,6 +160,15 @@ export default function OutlineEditor({ root, onChangeTree, nodeCount, depth }) 
         ref={textareaRef}
         className="outline-textarea"
         value={text}
+        onFocus={() => {
+          isFocusedRef.current = true;
+        }}
+        onBlur={() => {
+          isFocusedRef.current = false;
+          // Re-normalize cleanly once the user leaves the editor
+          const serialized = treeToOutline(root);
+          setText(serialized);
+        }}
         onChange={(e) => emitChange(e.target.value)}
         onKeyDown={handleKeyDown}
         spellCheck={false}

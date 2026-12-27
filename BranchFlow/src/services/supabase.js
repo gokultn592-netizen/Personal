@@ -12,6 +12,9 @@ const TABLE = 'mind_maps';
 const LOCAL_MAPS_KEY = 'branchflow_maps_v1';
 const LOCAL_USER_KEY = 'branchflow_user_name_v1';
 
+// Track timestamps of saves made by this tab so Realtime echoes are ignored cleanly
+const recentLocalSaves = new Map();
+
 export function isSupabaseConfigured() {
   return Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
 }
@@ -161,8 +164,18 @@ export function subscribeToMaps(onUpdate, onStatus) {
           if (idx === -1) {
             emitSorted([incoming, ...currentMaps]);
           } else {
-            // Skip stale or duplicate echoes if local version is already newer/equal
-            if (incoming.updatedAt <= (currentMaps[idx].updatedAt || 0)) return;
+            const existing = currentMaps[idx];
+            // Ignore our own Realtime echo or any stale/identical update
+            const lastLocalTs = recentLocalSaves.get(incoming.id) || 0;
+            if (incoming.updatedAt <= lastLocalTs || incoming.updatedAt <= (existing.updatedAt || 0)) {
+              return;
+            }
+            if (
+              incoming.title === existing.title &&
+              JSON.stringify(incoming.root) === JSON.stringify(existing.root)
+            ) {
+              return;
+            }
             const next = [...currentMaps];
             next[idx] = incoming;
             emitSorted(next);
@@ -189,6 +202,7 @@ export async function saveMapToCloud(map) {
   const supabase = getClient();
   if (!supabase) return;
   try {
+    recentLocalSaves.set(map.id, Math.max(recentLocalSaves.get(map.id) || 0, map.updatedAt || 0));
     const { error } = await supabase.from(TABLE).upsert(mapToRow(map), { onConflict: 'id' });
     if (error) console.error('Failed to save map to Supabase:', error);
   } catch (err) {

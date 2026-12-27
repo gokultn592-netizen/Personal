@@ -568,6 +568,7 @@ export default function App() {
           {activeMap && (viewMode === 'split' || viewMode === 'outline') && (
             <section className="pane pane-outline">
               <OutlineEditor
+                mapId={activeMap.id}
                 root={activeMap.root}
                 onChangeTree={(nextRoot) => updateActiveRoot(nextRoot, false)}
                 nodeCount={nodeCount}
