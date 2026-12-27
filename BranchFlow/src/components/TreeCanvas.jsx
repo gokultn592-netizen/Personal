@@ -82,7 +82,8 @@ export default function TreeCanvas({
         }
       });
     }
-  }, [editingId, layout.nodes]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editingId]);
 
   // Keyboard shortcuts when canvas is focused
   useEffect(() => {

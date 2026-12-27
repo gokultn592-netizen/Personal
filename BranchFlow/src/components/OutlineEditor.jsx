@@ -21,9 +21,8 @@ export default function OutlineEditor({ mapId, root, onChangeTree, nodeCount, de
       return;
     }
 
-    // Never hijack the textarea or jump the cursor while the user is actively typing
-    const msSinceLocalEdit = Date.now() - lastLocalEditAtRef.current;
-    if (isFocusedRef.current && msSinceLocalEdit < 1500) {
+    // Never overwrite the textarea or jump the cursor while the user is focused/typing
+    if (isFocusedRef.current) {
       return;
     }
 
@@ -94,7 +93,7 @@ export default function OutlineEditor({ mapId, root, onChangeTree, nodeCount, de
           textareaRef.current.selectionEnd = Math.max(lineStart, selectionEnd + delta);
         }
       });
-    } else if (e.key === 'Enter') {
+    } else if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
       // Preserve current line's indentation automatically
       const lineStart = value.lastIndexOf('\n', selectionStart - 1) + 1;
       const currentLine = value.slice(lineStart, selectionStart);
