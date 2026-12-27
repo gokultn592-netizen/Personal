@@ -14,9 +14,11 @@ import {
   X,
   ArrowDownCircle,
 } from 'lucide-react';
+import { Capacitor } from '@capacitor/core';
 import TreeCanvas from './components/TreeCanvas';
 import OutlineEditor from './components/OutlineEditor';
 import SyncModal from './components/SyncModal';
+import UpdateModal from './components/UpdateModal';
 import { checkForAppUpdate } from './utils/version';
 import {
   createDefaultMap,
@@ -79,6 +81,7 @@ export default function App() {
   const [titleDraft, setTitleDraft] = useState('');
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [updateInfo, setUpdateInfo] = useState(null);
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
   const fileInputRef = useRef(null);
   const cloudSaveTimerRef = useRef(null);
 
@@ -184,11 +187,16 @@ export default function App() {
     [activeMap, userName, persistMap]
   );
 
-  // Check GitHub Releases silently on startup for a newer APK
+  // Check GitHub Releases on app open; on Android, show skippable popup whenever an update exists
   useEffect(() => {
     checkForAppUpdate()
       .then((info) => {
-        if (info?.hasUpdate) setUpdateInfo(info);
+        if (info?.hasUpdate) {
+          setUpdateInfo(info);
+          if (Capacitor.isNativePlatform()) {
+            setUpdateModalOpen(true);
+          }
+        }
       })
       .catch(() => {});
   }, []);
@@ -609,6 +617,12 @@ export default function App() {
         syncStatus={syncStatus}
         updateInfo={updateInfo}
         onUpdateInfo={setUpdateInfo}
+      />
+
+      <UpdateModal
+        isOpen={updateModalOpen}
+        updateInfo={updateInfo}
+        onSkip={() => setUpdateModalOpen(false)}
       />
     </div>
   );
