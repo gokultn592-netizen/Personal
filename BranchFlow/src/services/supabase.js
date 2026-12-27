@@ -161,8 +161,8 @@ export function subscribeToMaps(onUpdate, onStatus) {
           if (idx === -1) {
             emitSorted([incoming, ...currentMaps]);
           } else {
-            // Skip stale echoes if local version is already newer
-            if (incoming.updatedAt < (currentMaps[idx].updatedAt || 0)) return;
+            // Skip stale or duplicate echoes if local version is already newer/equal
+            if (incoming.updatedAt <= (currentMaps[idx].updatedAt || 0)) return;
             const next = [...currentMaps];
             next[idx] = incoming;
             emitSorted(next);

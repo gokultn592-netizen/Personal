@@ -74,6 +74,8 @@ export default function App() {
   const [syncStatus, setSyncStatus] = useState({ mode: 'local', label: 'Local mode' });
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [isMobile, setIsMobile] = useState(() => window.innerWidth < 820);
+  const [titleDraft, setTitleDraft] = useState('');
+  const [isEditingTitle, setIsEditingTitle] = useState(false);
   const fileInputRef = useRef(null);
   const cloudSaveTimerRef = useRef(null);
 
@@ -179,9 +181,27 @@ export default function App() {
     [activeMap, userName, persistMap]
   );
 
-  const handleRenameMap = (title) => {
+  // Keep top-bar title draft in sync when switching maps or receiving remote edits (not while typing)
+  useEffect(() => {
+    if (!isEditingTitle) {
+      setTitleDraft(activeMap?.title ?? '');
+    }
+  }, [activeMap?.id, activeMap?.title, isEditingTitle]);
+
+  const handleRenameMap = (title, immediateCloud = false) => {
     if (!activeMap) return;
-    persistMap({ ...activeMap, title, updatedAt: Date.now(), updatedBy: userName });
+    const clean = title.trim() || 'Untitled Mind Map';
+    persistMap({ ...activeMap, title: clean, updatedAt: Date.now(), updatedBy: userName }, immediateCloud);
+  };
+
+  const commitTitleDraft = () => {
+    setIsEditingTitle(false);
+    if (!activeMap) return;
+    const clean = titleDraft.trim() || 'Untitled Mind Map';
+    setTitleDraft(clean);
+    if (clean !== activeMap.title) {
+      handleRenameMap(clean, true);
+    }
   };
 
   const handleCreateMap = () => {
@@ -351,8 +371,24 @@ export default function App() {
           {activeMap && (
             <input
               className="map-title-input"
-              value={activeMap.title}
-              onChange={(e) => handleRenameMap(e.target.value)}
+              value={isEditingTitle ? titleDraft : activeMap.title}
+              placeholder="Map name..."
+              onFocus={(e) => {
+                setIsEditingTitle(true);
+                setTitleDraft(activeMap.title);
+                e.target.select();
+              }}
+              onChange={(e) => setTitleDraft(e.target.value)}
+              onBlur={commitTitleDraft}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.currentTarget.blur();
+                } else if (e.key === 'Escape') {
+                  setTitleDraft(activeMap.title);
+                  setIsEditingTitle(false);
+                  e.currentTarget.blur();
+                }
+              }}
               aria-label="Mind map title"
             />
           )}
