@@ -12,10 +12,12 @@ import {
   Download,
   Upload,
   X,
+  ArrowDownCircle,
 } from 'lucide-react';
 import TreeCanvas from './components/TreeCanvas';
 import OutlineEditor from './components/OutlineEditor';
 import SyncModal from './components/SyncModal';
+import { checkForAppUpdate } from './utils/version';
 import {
   createDefaultMap,
   addChildNode,
@@ -76,6 +78,7 @@ export default function App() {
   const [isMobile, setIsMobile] = useState(() => window.innerWidth < 820);
   const [titleDraft, setTitleDraft] = useState('');
   const [isEditingTitle, setIsEditingTitle] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState(null);
   const fileInputRef = useRef(null);
   const cloudSaveTimerRef = useRef(null);
 
@@ -180,6 +183,15 @@ export default function App() {
     },
     [activeMap, userName, persistMap]
   );
+
+  // Check GitHub Releases silently on startup for a newer APK
+  useEffect(() => {
+    checkForAppUpdate()
+      .then((info) => {
+        if (info?.hasUpdate) setUpdateInfo(info);
+      })
+      .catch(() => {});
+  }, []);
 
   // Keep top-bar title draft in sync when switching maps or receiving remote edits (not while typing)
   useEffect(() => {
@@ -426,6 +438,19 @@ export default function App() {
         </div>
 
         <div className="topbar-right">
+          {updateInfo?.hasUpdate && (
+            <a
+              className="update-pill"
+              href={updateInfo.downloadUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={`Download BranchFlow v${updateInfo.latestVersion} APK`}
+            >
+              <ArrowDownCircle size={14} />
+              <span>v{updateInfo.latestVersion}</span>
+            </a>
+          )}
+
           <button
             type="button"
             className="icon-btn"
@@ -581,6 +606,8 @@ export default function App() {
         userName={userName}
         onSaveUserName={handleSaveUserName}
         syncStatus={syncStatus}
+        updateInfo={updateInfo}
+        onUpdateInfo={setUpdateInfo}
       />
     </div>
   );
