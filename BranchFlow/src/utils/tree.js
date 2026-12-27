@@ -228,6 +228,7 @@ export function getTreeDepth(node) {
 export function computeTreeLayout(root, options = {}) {
   const {
     orientation = 'horizontal',
+    expandedIds = null,
     nodeWidth = 200,
     rootWidth = 230,
     nodeHeight = 46,
@@ -242,17 +243,31 @@ export function computeTreeLayout(root, options = {}) {
 
   if (!root) return { nodes, edges, bounds: { minX: 0, minY: 0, maxX: 0, maxY: 0, width: 0, height: 0 } };
 
-  // Estimate width dynamically based on title length for cleaner pills
-  const measureWidth = (node, depth) => {
+  // Estimate width & height dynamically; oversized titles stay compact until expanded
+  const measureBox = (node, depth) => {
     const base = depth === 0 ? rootWidth : nodeWidth;
-    const approx = Math.max(120, Math.min(280, node.title.length * 8.2 + 54));
-    return Math.max(depth === 0 ? 180 : 120, Math.min(base + 40, approx));
+    const minW = depth === 0 ? 180 : 120;
+    const compactMax = base + 40;
+    const fullNeeded = Math.max(minW, node.title.length * 8.4 + 44);
+    const isTruncated = fullNeeded > compactMax;
+    const isExpanded = Boolean(expandedIds && expandedIds.has(node.id));
+
+    if (isExpanded) {
+      const expandedW = Math.min(540, Math.max(compactMax, fullNeeded));
+      const charsPerLine = Math.max(18, Math.floor((expandedW - 36) / 8.2));
+      const lines = Math.max(1, Math.ceil(node.title.length / charsPerLine));
+      const expandedH = Math.max(nodeHeight, lines * 20 + 24);
+      return { width: expandedW, height: expandedH, isTruncated, isExpanded: true };
+    }
+
+    const width = Math.max(minW, Math.min(compactMax, fullNeeded));
+    return { width, height: nodeHeight, isTruncated, isExpanded: false };
   };
 
   if (orientation === 'vertical') {
     const subtreeWidth = new Map();
     const calcWidth = (node, depth) => {
-      const w = measureWidth(node, depth);
+      const { width: w } = measureBox(node, depth);
       if (node.collapsed || !node.children || node.children.length === 0) {
         subtreeWidth.set(node.id, w);
         return w;
@@ -267,7 +282,7 @@ export function computeTreeLayout(root, options = {}) {
     calcWidth(root, 0);
 
     const placeVertical = (node, leftX, y, depth, color) => {
-      const width = measureWidth(node, depth);
+      const { width, height, isTruncated, isExpanded } = measureBox(node, depth);
       const subW = subtreeWidth.get(node.id) || width;
       const x = leftX + subW / 2 - width / 2;
       const childCount = node.children ? node.children.length : 0;
@@ -279,7 +294,9 @@ export function computeTreeLayout(root, options = {}) {
         x,
         y,
         width,
-        height: nodeHeight,
+        height,
+        isTruncated,
+        isExpanded,
         collapsed: !!node.collapsed,
         childCount,
         color,
@@ -290,18 +307,18 @@ export function computeTreeLayout(root, options = {}) {
           return sum + subtreeWidth.get(c.id) + (idx > 0 ? siblingGapX : 0);
         }, 0);
         let cursorX = leftX + (subW - childrenTotal) / 2;
-        const nextY = y + nodeHeight + levelGapY;
+        const nextY = y + height + levelGapY;
 
         node.children.forEach((child, idx) => {
           const branchColor = depth === 0 ? BRANCH_COLORS[idx % BRANCH_COLORS.length] : color;
           const childSubW = subtreeWidth.get(child.id);
-          const childW = measureWidth(child, depth + 1);
+          const { width: childW } = measureBox(child, depth + 1);
           const childX = cursorX + childSubW / 2 - childW / 2;
 
           edges.push({
             id: `${node.id}->${child.id}`,
             fromX: x + width / 2,
-            fromY: y + nodeHeight,
+            fromY: y + height,
             toX: childX + childW / 2,
             toY: nextY,
             color: branchColor,
@@ -318,24 +335,25 @@ export function computeTreeLayout(root, options = {}) {
   } else {
     // Horizontal (left-to-right) layout
     const subtreeHeight = new Map();
-    const calcHeight = (node) => {
+    const calcHeight = (node, depth) => {
+      const { height: nh } = measureBox(node, depth);
       if (node.collapsed || !node.children || node.children.length === 0) {
-        subtreeHeight.set(node.id, nodeHeight);
-        return nodeHeight;
+        subtreeHeight.set(node.id, nh);
+        return nh;
       }
       const childrenTotal = node.children.reduce((sum, c, idx) => {
-        return sum + calcHeight(c) + (idx > 0 ? verticalGap : 0);
+        return sum + calcHeight(c, depth + 1) + (idx > 0 ? verticalGap : 0);
       }, 0);
-      const h = Math.max(nodeHeight, childrenTotal);
+      const h = Math.max(nh, childrenTotal);
       subtreeHeight.set(node.id, h);
       return h;
     };
-    calcHeight(root);
+    calcHeight(root, 0);
 
     const place = (node, x, topY, depth, color) => {
-      const width = measureWidth(node, depth);
-      const h = subtreeHeight.get(node.id) || nodeHeight;
-      const y = topY + h / 2 - nodeHeight / 2;
+      const { width, height, isTruncated, isExpanded } = measureBox(node, depth);
+      const h = subtreeHeight.get(node.id) || height;
+      const y = topY + h / 2 - height / 2;
       const childCount = node.children ? node.children.length : 0;
 
       nodes.push({
@@ -345,7 +363,9 @@ export function computeTreeLayout(root, options = {}) {
         x,
         y,
         width,
-        height: nodeHeight,
+        height,
+        isTruncated,
+        isExpanded,
         collapsed: !!node.collapsed,
         childCount,
         color,
@@ -361,14 +381,15 @@ export function computeTreeLayout(root, options = {}) {
         node.children.forEach((child, idx) => {
           const branchColor = depth === 0 ? BRANCH_COLORS[idx % BRANCH_COLORS.length] : color;
           const childSubH = subtreeHeight.get(child.id);
-          const childY = cursorY + childSubH / 2 - nodeHeight / 2;
+          const { height: childH } = measureBox(child, depth + 1);
+          const childY = cursorY + childSubH / 2 - childH / 2;
 
           edges.push({
             id: `${node.id}->${child.id}`,
             fromX: x + width,
-            fromY: y + nodeHeight / 2,
+            fromY: y + height / 2,
             toX: nextX,
-            toY: childY + nodeHeight / 2,
+            toY: childY + childH / 2,
             color: branchColor,
             depth: depth + 1,
           });

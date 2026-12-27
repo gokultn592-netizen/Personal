@@ -596,6 +596,14 @@ textarea {
   text-overflow: ellipsis;
 }
 
+.tree-node.is-expanded .node-label {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
 .tree-node.is-root .node-label {
   font-size: 15px;
   font-weight: 700;

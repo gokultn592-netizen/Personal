@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import {
   Plus,
+  Pencil,
   Trash2,
   ZoomIn,
   ZoomOut,
@@ -35,9 +36,20 @@ export default function TreeCanvas({
   const [isPanning, setIsPanning] = useState(false);
   const panStateRef = useRef({ active: false, startX: 0, startY: 0, origX: 0, origY: 0 });
   const [draftTitle, setDraftTitle] = useState('');
+  const [expandedNodeIds, setExpandedNodeIds] = useState(() => new Set());
   const hasAutoFittedRef = useRef(false);
 
-  const layout = useMemo(() => computeTreeLayout(root, { orientation }), [root, orientation]);
+  const effectiveExpandedIds = useMemo(() => {
+    if (!editingId) return expandedNodeIds;
+    const next = new Set(expandedNodeIds);
+    next.add(editingId);
+    return next;
+  }, [expandedNodeIds, editingId]);
+
+  const layout = useMemo(
+    () => computeTreeLayout(root, { orientation, expandedIds: effectiveExpandedIds }),
+    [root, orientation, effectiveExpandedIds]
+  );
   const isVertical = orientation === 'vertical';
 
   const fitToView = useCallback(() => {
@@ -182,13 +194,16 @@ export default function TreeCanvas({
     });
   };
 
-  const commitEdit = () => {
-    if (!editingId) return;
-    const trimmed = draftTitle.trim();
-    if (trimmed) {
-      onUpdateTitle(editingId, trimmed);
-    }
-    onStopEdit();
+  const toggleNodeExpand = (nodeId) => {
+    setExpandedNodeIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(nodeId)) {
+        next.delete(nodeId);
+      } else {
+        next.add(nodeId);
+      }
+      return next;
+    });
   };
 
   const canvasWidth = Math.max(1200, layout.bounds.maxX + 200);
@@ -248,7 +263,7 @@ export default function TreeCanvas({
           return (
             <div
               key={node.id}
-              className={`tree-node ${isRoot ? 'is-root' : ''} ${isSelected ? 'is-selected' : ''}`}
+              className={`tree-node ${isRoot ? 'is-root' : ''} ${isSelected ? 'is-selected' : ''} ${node.isExpanded ? 'is-expanded' : ''}`}
               style={{
                 left: `${node.x}px`,
                 top: `${node.y}px`,
@@ -262,7 +277,11 @@ export default function TreeCanvas({
               }}
               onDoubleClick={(e) => {
                 e.stopPropagation();
-                onStartEdit(node.id);
+                if (node.isTruncated) {
+                  toggleNodeExpand(node.id);
+                } else {
+                  onStartEdit(node.id);
+                }
               }}
             >
               {!isRoot && <span className="node-accent" />}
@@ -273,10 +292,18 @@ export default function TreeCanvas({
                   className="node-input"
                   value={draftTitle}
                   onChange={(e) => setDraftTitle(e.target.value)}
-                  onBlur={commitEdit}
+                  onBlur={() => {
+                    const trimmed = draftTitle.trim();
+                    if (trimmed) onUpdateTitle(editingId, trimmed);
+                    onStopEdit();
+                  }}
                   onKeyDown={(e) => {
                     e.stopPropagation();
-                    if (e.key === 'Enter') commitEdit();
+                    if (e.key === 'Enter') {
+                      const trimmed = draftTitle.trim();
+                      if (trimmed) onUpdateTitle(editingId, trimmed);
+                      onStopEdit();
+                    }
                     if (e.key === 'Escape') onStopEdit();
                   }}
                 />
@@ -288,6 +315,14 @@ export default function TreeCanvas({
 
               {/* Floating quick actions */}
               <div className="node-actions" onClick={(e) => e.stopPropagation()}>
+                <button
+                  type="button"
+                  className="node-action-btn"
+                  title="Rename (F2)"
+                  onClick={() => onStartEdit(node.id)}
+                >
+                  <Pencil size={11} />
+                </button>
                 <button
                   type="button"
                   className="node-action-btn add"
