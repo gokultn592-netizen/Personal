@@ -1,9 +1,23 @@
 import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
-import { Plus, Trash2, ZoomIn, ZoomOut, Maximize2, ChevronRight, ChevronLeft } from 'lucide-react';
+import {
+  Plus,
+  Trash2,
+  ZoomIn,
+  ZoomOut,
+  Maximize2,
+  ChevronRight,
+  ChevronLeft,
+  ChevronDown,
+  ChevronUp,
+  ArrowDownUp,
+  ArrowLeftRight,
+} from 'lucide-react';
 import { computeTreeLayout } from '../utils/tree';
 
 export default function TreeCanvas({
   root,
+  orientation = 'horizontal',
+  onToggleOrientation,
   selectedId,
   onSelect,
   onUpdateTitle,
@@ -23,7 +37,8 @@ export default function TreeCanvas({
   const [draftTitle, setDraftTitle] = useState('');
   const hasAutoFittedRef = useRef(false);
 
-  const layout = useMemo(() => computeTreeLayout(root), [root]);
+  const layout = useMemo(() => computeTreeLayout(root, { orientation }), [root, orientation]);
+  const isVertical = orientation === 'vertical';
 
   const fitToView = useCallback(() => {
     const el = containerRef.current;
@@ -40,10 +55,10 @@ export default function TreeCanvas({
     setTransform({ x, y, scale });
   }, [layout]);
 
-  // Auto-fit on first mount or when root changes id
+  // Auto-fit on first mount, when root changes id, or when switching orientation
   useEffect(() => {
     hasAutoFittedRef.current = false;
-  }, [root?.id]);
+  }, [root?.id, orientation]);
 
   useEffect(() => {
     if (!hasAutoFittedRef.current && layout.nodes.length > 0) {
@@ -198,10 +213,18 @@ export default function TreeCanvas({
       >
         <svg className="tree-edges" width={canvasWidth} height={canvasHeight}>
           {layout.edges.map((edge) => {
-            const dx = edge.toX - edge.fromX;
-            const c1x = edge.fromX + dx * 0.48;
-            const c2x = edge.toX - dx * 0.48;
-            const d = `M ${edge.fromX} ${edge.fromY} C ${c1x} ${edge.fromY}, ${c2x} ${edge.toY}, ${edge.toX} ${edge.toY}`;
+            let d;
+            if (isVertical) {
+              const dy = edge.toY - edge.fromY;
+              const c1y = edge.fromY + dy * 0.48;
+              const c2y = edge.toY - dy * 0.48;
+              d = `M ${edge.fromX} ${edge.fromY} C ${edge.fromX} ${c1y}, ${edge.toX} ${c2y}, ${edge.toX} ${edge.toY}`;
+            } else {
+              const dx = edge.toX - edge.fromX;
+              const c1x = edge.fromX + dx * 0.48;
+              const c2x = edge.toX - dx * 0.48;
+              d = `M ${edge.fromX} ${edge.fromY} C ${c1x} ${edge.fromY}, ${c2x} ${edge.toY}, ${edge.toX} ${edge.toY}`;
+            }
             return (
               <path
                 key={edge.id}
@@ -288,7 +311,7 @@ export default function TreeCanvas({
               {node.childCount > 0 && (
                 <button
                   type="button"
-                  className={`collapse-toggle ${node.collapsed ? 'is-collapsed' : ''}`}
+                  className={`collapse-toggle ${isVertical ? 'is-vertical' : ''} ${node.collapsed ? 'is-collapsed' : ''}`}
                   title={node.collapsed ? 'Expand subtopics' : 'Collapse subtopics'}
                   onClick={(e) => {
                     e.stopPropagation();
@@ -298,8 +321,10 @@ export default function TreeCanvas({
                   {node.collapsed ? (
                     <>
                       <span>{node.childCount}</span>
-                      <ChevronRight size={10} />
+                      {isVertical ? <ChevronDown size={10} /> : <ChevronRight size={10} />}
                     </>
+                  ) : isVertical ? (
+                    <ChevronUp size={10} />
                   ) : (
                     <ChevronLeft size={10} />
                   )}
@@ -312,6 +337,20 @@ export default function TreeCanvas({
 
       {/* Bottom canvas controls */}
       <div className="canvas-controls">
+        {onToggleOrientation && (
+          <>
+            <button
+              type="button"
+              className="orientation-btn"
+              onClick={onToggleOrientation}
+              title={isVertical ? 'Switch to horizontal tree' : 'Switch to vertical tree'}
+            >
+              {isVertical ? <ArrowLeftRight size={15} /> : <ArrowDownUp size={15} />}
+              <span>{isVertical ? 'Horizontal' : 'Vertical'}</span>
+            </button>
+            <div className="controls-divider" />
+          </>
+        )}
         <button type="button" onClick={() => zoomBy(0.85)} title="Zoom out">
           <ZoomOut size={16} />
         </button>

@@ -31,7 +31,7 @@ export function createDefaultMap() {
     id: 'map_' + now.toString(36),
     title: 'Project Ideas',
     updatedAt: now,
-    updatedBy: 'You',
+    updatedBy: 'Gokul',
     root: {
       id: 'root_1',
       title: 'Mind Map App',
@@ -224,14 +224,17 @@ export function getTreeDepth(node) {
   return 1 + Math.max(...node.children.map(getTreeDepth));
 }
 
-// Compute a clean left-to-right horizontal tree layout
+// Compute a clean tree layout (horizontal left->right OR vertical top->bottom)
 export function computeTreeLayout(root, options = {}) {
   const {
+    orientation = 'horizontal',
     nodeWidth = 200,
     rootWidth = 230,
     nodeHeight = 46,
     horizontalGap = 72,
     verticalGap = 18,
+    siblingGapX = 24,
+    levelGapY = 64,
   } = options;
 
   const nodes = [];
@@ -246,71 +249,138 @@ export function computeTreeLayout(root, options = {}) {
     return Math.max(depth === 0 ? 180 : 120, Math.min(base + 40, approx));
   };
 
-  // First pass: calculate subtree heights
-  const subtreeHeight = new Map();
-  const calcHeight = (node) => {
-    if (node.collapsed || !node.children || node.children.length === 0) {
-      subtreeHeight.set(node.id, nodeHeight);
-      return nodeHeight;
-    }
-    const childrenTotal = node.children.reduce((sum, c, idx) => {
-      return sum + calcHeight(c) + (idx > 0 ? verticalGap : 0);
-    }, 0);
-    const h = Math.max(nodeHeight, childrenTotal);
-    subtreeHeight.set(node.id, h);
-    return h;
-  };
-  calcHeight(root);
-
-  // Second pass: assign (x, y) coordinates
-  const place = (node, x, topY, depth, color) => {
-    const width = measureWidth(node, depth);
-    const h = subtreeHeight.get(node.id) || nodeHeight;
-    const y = topY + h / 2 - nodeHeight / 2;
-    const childCount = node.children ? node.children.length : 0;
-
-    nodes.push({
-      id: node.id,
-      title: node.title,
-      depth,
-      x,
-      y,
-      width,
-      height: nodeHeight,
-      collapsed: !!node.collapsed,
-      childCount,
-      color,
-    });
-
-    if (!node.collapsed && childCount > 0) {
+  if (orientation === 'vertical') {
+    const subtreeWidth = new Map();
+    const calcWidth = (node, depth) => {
+      const w = measureWidth(node, depth);
+      if (node.collapsed || !node.children || node.children.length === 0) {
+        subtreeWidth.set(node.id, w);
+        return w;
+      }
       const childrenTotal = node.children.reduce((sum, c, idx) => {
-        return sum + subtreeHeight.get(c.id) + (idx > 0 ? verticalGap : 0);
+        return sum + calcWidth(c, depth + 1) + (idx > 0 ? siblingGapX : 0);
       }, 0);
-      let cursorY = topY + (h - childrenTotal) / 2;
-      const nextX = x + width + horizontalGap;
+      const total = Math.max(w, childrenTotal);
+      subtreeWidth.set(node.id, total);
+      return total;
+    };
+    calcWidth(root, 0);
 
-      node.children.forEach((child, idx) => {
-        const branchColor = depth === 0 ? BRANCH_COLORS[idx % BRANCH_COLORS.length] : color;
-        const childSubH = subtreeHeight.get(child.id);
-        const childY = cursorY + childSubH / 2 - nodeHeight / 2;
+    const placeVertical = (node, leftX, y, depth, color) => {
+      const width = measureWidth(node, depth);
+      const subW = subtreeWidth.get(node.id) || width;
+      const x = leftX + subW / 2 - width / 2;
+      const childCount = node.children ? node.children.length : 0;
 
-        edges.push({
-          id: `${node.id}->${child.id}`,
-          fromX: x + width,
-          fromY: y + nodeHeight / 2,
-          toX: nextX,
-          toY: childY + nodeHeight / 2,
-          color: branchColor,
-          depth: depth + 1,
-        });
-
-        place(child, nextX, cursorY, depth + 1, branchColor);
-        cursorY += childSubH + verticalGap;
+      nodes.push({
+        id: node.id,
+        title: node.title,
+        depth,
+        x,
+        y,
+        width,
+        height: nodeHeight,
+        collapsed: !!node.collapsed,
+        childCount,
+        color,
       });
-    }
-  };
 
-  place(root, 40, 40, 0, '#6366f1');
+      if (!node.collapsed && childCount > 0) {
+        const childrenTotal = node.children.reduce((sum, c, idx) => {
+          return sum + subtreeWidth.get(c.id) + (idx > 0 ? siblingGapX : 0);
+        }, 0);
+        let cursorX = leftX + (subW - childrenTotal) / 2;
+        const nextY = y + nodeHeight + levelGapY;
+
+        node.children.forEach((child, idx) => {
+          const branchColor = depth === 0 ? BRANCH_COLORS[idx % BRANCH_COLORS.length] : color;
+          const childSubW = subtreeWidth.get(child.id);
+          const childW = measureWidth(child, depth + 1);
+          const childX = cursorX + childSubW / 2 - childW / 2;
+
+          edges.push({
+            id: `${node.id}->${child.id}`,
+            fromX: x + width / 2,
+            fromY: y + nodeHeight,
+            toX: childX + childW / 2,
+            toY: nextY,
+            color: branchColor,
+            depth: depth + 1,
+          });
+
+          placeVertical(child, cursorX, nextY, depth + 1, branchColor);
+          cursorX += childSubW + siblingGapX;
+        });
+      }
+    };
+
+    placeVertical(root, 40, 40, 0, '#6366f1');
+  } else {
+    // Horizontal (left-to-right) layout
+    const subtreeHeight = new Map();
+    const calcHeight = (node) => {
+      if (node.collapsed || !node.children || node.children.length === 0) {
+        subtreeHeight.set(node.id, nodeHeight);
+        return nodeHeight;
+      }
+      const childrenTotal = node.children.reduce((sum, c, idx) => {
+        return sum + calcHeight(c) + (idx > 0 ? verticalGap : 0);
+      }, 0);
+      const h = Math.max(nodeHeight, childrenTotal);
+      subtreeHeight.set(node.id, h);
+      return h;
+    };
+    calcHeight(root);
+
+    const place = (node, x, topY, depth, color) => {
+      const width = measureWidth(node, depth);
+      const h = subtreeHeight.get(node.id) || nodeHeight;
+      const y = topY + h / 2 - nodeHeight / 2;
+      const childCount = node.children ? node.children.length : 0;
+
+      nodes.push({
+        id: node.id,
+        title: node.title,
+        depth,
+        x,
+        y,
+        width,
+        height: nodeHeight,
+        collapsed: !!node.collapsed,
+        childCount,
+        color,
+      });
+
+      if (!node.collapsed && childCount > 0) {
+        const childrenTotal = node.children.reduce((sum, c, idx) => {
+          return sum + subtreeHeight.get(c.id) + (idx > 0 ? verticalGap : 0);
+        }, 0);
+        let cursorY = topY + (h - childrenTotal) / 2;
+        const nextX = x + width + horizontalGap;
+
+        node.children.forEach((child, idx) => {
+          const branchColor = depth === 0 ? BRANCH_COLORS[idx % BRANCH_COLORS.length] : color;
+          const childSubH = subtreeHeight.get(child.id);
+          const childY = cursorY + childSubH / 2 - nodeHeight / 2;
+
+          edges.push({
+            id: `${node.id}->${child.id}`,
+            fromX: x + width,
+            fromY: y + nodeHeight / 2,
+            toX: nextX,
+            toY: childY + nodeHeight / 2,
+            color: branchColor,
+            depth: depth + 1,
+          });
+
+          place(child, nextX, cursorY, depth + 1, branchColor);
+          cursorY += childSubH + verticalGap;
+        });
+      }
+    };
+
+    place(root, 40, 40, 0, '#6366f1');
+  }
 
   let minX = Infinity;
   let minY = Infinity;

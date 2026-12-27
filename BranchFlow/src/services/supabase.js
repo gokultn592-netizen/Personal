@@ -40,7 +40,7 @@ function rowToMap(row) {
     title: row.title || 'Untitled Mind Map',
     root: row.root,
     updatedAt: Number(row.updated_at) || Date.now(),
-    updatedBy: row.updated_by || 'You',
+    updatedBy: row.updated_by || 'Gokul',
   };
 }
 
@@ -51,21 +51,23 @@ function mapToRow(map) {
     title: map.title || 'Untitled Mind Map',
     root: map.root,
     updated_at: map.updatedAt || Date.now(),
-    updated_by: map.updatedBy || 'You',
+    updated_by: map.updatedBy || 'Gokul',
   };
 }
 
 export function getStoredUserName() {
   try {
-    return localStorage.getItem(LOCAL_USER_KEY) || 'You';
+    const saved = localStorage.getItem(LOCAL_USER_KEY);
+    if (!saved || saved === 'You') return 'Gokul';
+    return saved;
   } catch {
-    return 'You';
+    return 'Gokul';
   }
 }
 
 export function setStoredUserName(name) {
   try {
-    localStorage.setItem(LOCAL_USER_KEY, name.trim() || 'You');
+    localStorage.setItem(LOCAL_USER_KEY, name.trim() || 'Gokul');
   } catch {
     // ignore storage errors
   }

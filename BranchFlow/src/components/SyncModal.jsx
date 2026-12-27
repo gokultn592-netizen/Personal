@@ -12,7 +12,7 @@ export default function SyncModal({ isOpen, onClose, userName, onSaveUserName, s
 
   const handleSave = (e) => {
     e.preventDefault();
-    onSaveUserName(nameInput.trim() || 'You');
+    onSaveUserName(nameInput.trim() || 'Gokul');
     onClose();
   };
 
@@ -43,8 +43,8 @@ export default function SyncModal({ isOpen, onClose, userName, onSaveUserName, s
             </button>
           </div>
           <div className="quick-names">
-            <button type="button" className="chip-btn" onClick={() => setNameInput('You')}>
-              You
+            <button type="button" className="chip-btn" onClick={() => setNameInput('Gokul')}>
+              Gokul
             </button>
             <button type="button" className="chip-btn" onClick={() => setNameInput('Roshan')}>
               Roshan

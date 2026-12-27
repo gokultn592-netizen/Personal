@@ -37,6 +37,7 @@ import {
 } from './services/supabase';
 
 const THEME_KEY = 'branchflow_theme_v1';
+const ORIENTATION_KEY = 'branchflow_orientation_v1';
 
 function formatRelativeTime(ts) {
   if (!ts) return '';
@@ -60,6 +61,13 @@ export default function App() {
       return localStorage.getItem(THEME_KEY) || 'light';
     } catch {
       return 'light';
+    }
+  });
+  const [orientation, setOrientation] = useState(() => {
+    try {
+      return localStorage.getItem(ORIENTATION_KEY) || 'horizontal';
+    } catch {
+      return 'horizontal';
     }
   });
   const [userName, setUserName] = useState(() => getStoredUserName());
@@ -89,6 +97,15 @@ export default function App() {
       // ignore
     }
   }, [theme]);
+
+  // Persist tree orientation preference locally (browser & Capacitor mobile)
+  useEffect(() => {
+    try {
+      localStorage.setItem(ORIENTATION_KEY, orientation);
+    } catch {
+      // ignore
+    }
+  }, [orientation]);
 
   // Subscribe to Supabase (or localStorage fallback)
   useEffect(() => {
@@ -447,7 +464,7 @@ export default function App() {
                       <div className="map-item-body">
                         <div className="map-item-title">{m.title || 'Untitled'}</div>
                         <div className="map-item-meta">
-                          {countNodes(m.root)} nodes · {m.updatedBy || 'You'} · {formatRelativeTime(m.updatedAt)}
+                          {countNodes(m.root)} nodes · {m.updatedBy || 'Gokul'} · {formatRelativeTime(m.updatedAt)}
                         </div>
                       </div>
                       {maps.length > 1 && (
@@ -474,7 +491,7 @@ export default function App() {
                   className="sidebar-profile-btn"
                   onClick={() => setSyncModalOpen(true)}
                 >
-                  <span className="avatar-dot">{(userName || 'Y')[0].toUpperCase()}</span>
+                  <span className="avatar-dot">{(userName || 'G')[0].toUpperCase()}</span>
                   <div className="profile-info">
                     <strong>{userName}</strong>
                     <span>{syncStatus.mode === 'live' ? 'Synced with Roshan' : 'Setup Supabase sync'}</span>
@@ -502,6 +519,10 @@ export default function App() {
             <section className="pane pane-tree">
               <TreeCanvas
                 root={activeMap.root}
+                orientation={orientation}
+                onToggleOrientation={() =>
+                  setOrientation((prev) => (prev === 'horizontal' ? 'vertical' : 'horizontal'))
+                }
                 selectedId={selectedNodeId}
                 onSelect={setSelectedNodeId}
                 onUpdateTitle={handleUpdateNodeTitle}
